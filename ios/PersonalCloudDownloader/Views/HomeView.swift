@@ -65,6 +65,10 @@ struct HomeView: View {
     @State private var isCardMatchInFlight = false
     @State private var showMediaUnavailableAlert = false
     @State private var provisioningExpirationDate: Date?
+    @State private var provisioningCreationDate: Date?
+    /// Raised once per live response from an online server, never by cached data.
+    @State private var heartbeat = 0
+    @State private var speedHistory = SpeedHistory()
 
     /// Drives the player push (iOS 16-compatible). Clearing on pop releases the
     /// matched file so a later tap re-matches fresh.
@@ -215,7 +219,7 @@ struct HomeView: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
-                    StatusOrb(color: connectionDotColor, animates: !reduceMotion)
+                    CloudBoxHeartbeatDot(color: connectionDotColor, beat: heartbeat)
                     Text(dashboard.connectionLabel)
                         .font(.caption.weight(.bold))
                         .tracking(dynamicTypeSize.isAccessibilitySize ? 0 : 1.4)
@@ -260,6 +264,7 @@ struct HomeView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(mutedText)
+                            .cloudBoxPressNudge()
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
@@ -267,7 +272,7 @@ struct HomeView: View {
                     .overlay { Capsule().stroke(hairline, lineWidth: 1) }
                     .contentShape(Capsule())
                 }
-                .buttonStyle(HomePressStyle())
+                .buttonStyle(CloudBoxPressStyle(size: .control, edgeRadius: 999))
                 .accessibilityLabel("View Network")
             }
             .layoutPriority(1)
@@ -275,6 +280,7 @@ struct HomeView: View {
             Spacer(minLength: 6)
 
             ConnectionDiagram(linkActive: dashboard.serverStatus == .online,
+                              beat: heartbeat,
                               accent: premiumBlue,
                               link: onlineGreen)
                 .frame(width: 132, height: 132)
@@ -406,7 +412,7 @@ struct HomeView: View {
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                .buttonStyle(HomePressStyle())
+                .buttonStyle(CloudBoxPressStyle(edgeRadius: 16))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(continueWatchingAccessibilityLabel(for: item))
                 .accessibilityValue(item.watchProgressAccessibilityValue)
@@ -534,8 +540,10 @@ struct HomeView: View {
                     ZStack {
                         Circle()
                             .stroke(appRefreshTint.opacity(0.13), lineWidth: 6)
+                        // Share of the signing period still left. No arc when
+                        // the profile does not state when the period began.
                         Circle()
-                            .trim(from: 0.06, to: 0.82)
+                            .trim(from: 0, to: remainingProvisioningFraction(until: expirationDate))
                             .stroke(appRefreshTint, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                             .shadow(color: appRefreshTint.opacity(0.18), radius: 7)
@@ -632,6 +640,13 @@ struct HomeView: View {
         max(0, Int(ceil(expirationDate.timeIntervalSinceNow / 86_400)))
     }
 
+    private func remainingProvisioningFraction(until expirationDate: Date) -> CGFloat {
+        guard let provisioningCreationDate else { return 0 }
+        let period = expirationDate.timeIntervalSince(provisioningCreationDate)
+        guard period > 0 else { return 0 }
+        return CGFloat(min(max(expirationDate.timeIntervalSinceNow / period, 0), 1))
+    }
+
     private func refreshProvisioningExpiration() {
         guard
             let profileURL = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
@@ -643,12 +658,14 @@ struct HomeView: View {
             )?.upperBound
         else {
             provisioningExpirationDate = nil
+            provisioningCreationDate = nil
             return
         }
 
         let plistData = profileData.subdata(in: plistStart..<plistEnd)
         let profile = try? PropertyListSerialization.propertyList(from: plistData, format: nil)
         provisioningExpirationDate = (profile as? [String: Any])?["ExpirationDate"] as? Date
+        provisioningCreationDate = (profile as? [String: Any])?["CreationDate"] as? Date
     }
 
     // MARK: Network Activity + System Status pair.
@@ -668,7 +685,7 @@ struct HomeView: View {
                 .lineLimit(2)
                 .padding(.bottom, 12)
 
-            EqualizerBars(tint: premiumBlue, animates: !reduceMotion)
+            SpeedHistoryBars(history: speedHistory, tint: premiumBlue)
                 .frame(height: 48)
                 .padding(.bottom, 12)
 
@@ -770,6 +787,7 @@ struct HomeView: View {
                 Image(systemName: "arrow.up.right")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(premiumBlue)
+                    .cloudBoxPressNudge(x: 2, y: -2)
                     .frame(width: 34, height: 34)
                     .background(premiumBlue.opacity(0.12), in: Circle())
                     .accessibilityHidden(true)
@@ -780,7 +798,7 @@ struct HomeView: View {
             .background(panelSurface(radius: 14))
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(HomePressStyle())
+        .buttonStyle(CloudBoxPressStyle(edgeRadius: 14))
         .accessibilityLabel("Open Tailscale")
     }
 
@@ -806,7 +824,7 @@ struct HomeView: View {
                                         episodeCount: nil
                                     )
                                 }
-                                .buttonStyle(HomePressStyle())
+                                .buttonStyle(CloudBoxPressStyle())
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityLabel(entry.posterTitle)
                                 .accessibilityValue(
@@ -823,7 +841,7 @@ struct HomeView: View {
                                         episodeCount: folder.videos.count
                                     )
                                 }
-                                .buttonStyle(HomePressStyle())
+                                .buttonStyle(CloudBoxPressStyle())
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityLabel(entry.posterTitle)
                                 .accessibilityValue(
@@ -886,6 +904,7 @@ struct HomeView: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(Color.white.opacity(0.10), lineWidth: 1)
             }
+            .overlay { CloudBoxPressEdge(radius: 12) }
 
             mediaProgressBar(item.progressFraction)
                 .padding(.horizontal, 4)
@@ -913,7 +932,7 @@ struct HomeView: View {
                     .padding(.vertical, 8)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CloudBoxPressStyle(size: .control))
             .accessibilityLabel("\(trailing) videos")
         }
     }
@@ -935,7 +954,7 @@ struct HomeView: View {
                         logArtworkDiagnostic(stage: stage, item: item, selectedURL: url, wide: wide)
                     }
                 } else {
-                    AsyncImage(url: url) { phase in
+                    AsyncImage(url: url, transaction: Transaction(animation: CloudBoxMotion.arrive)) { phase in
                         switch phase {
                         case .success(let image):
                             image.resizable().scaledToFill()
@@ -1292,6 +1311,12 @@ struct HomeView: View {
                 from: result?.response.recentlyAdded ?? []
             )
             dashboard = makeState(from: result, recentlyAddedEntries: renderedEntries)
+            if let result {
+                if dashboard.serverStatus == .online { heartbeat += 1 }
+                if let speed = dashboard.networkBytesPerSecond {
+                    speedHistory.record(speed, at: result.fetchedAt ?? Date())
+                }
+            }
         }
 
         guard let response = result?.response else { return }
@@ -1737,19 +1762,22 @@ private struct HomeOfficialArtworkImage<Placeholder: View>: View {
     let onEvent: (String) -> Void
 
     @State private var image: UIImage?
+    @State private var loadedURL: URL?
 
     private var loadID: String {
         "\(url.absoluteString)|\(isActive)"
     }
 
     var body: some View {
-        Group {
+        ZStack {
             if let image {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
+                    .transition(.opacity)
             } else {
                 placeholder()
+                    .transition(.opacity)
             }
         }
         .task(id: loadID) {
@@ -1760,13 +1788,19 @@ private struct HomeOfficialArtworkImage<Placeholder: View>: View {
 
     @MainActor
     private func load() async {
+        // Returning to the app re-runs this task. Artwork already on screen for
+        // the same URL stays put instead of flashing through the placeholder.
+        if image != nil, loadedURL == url { return }
+
         image = nil
+        loadedURL = nil
         onEvent("loader-empty")
 
         if let data = await HomeOfficialArtworkDiskCache.shared.data(for: url) {
             if let decoded = UIImage(data: data) {
                 guard !Task.isCancelled else { return }
                 image = decoded
+                loadedURL = url
                 onEvent("disk-cache-hit")
                 onEvent("loader-success")
                 return
@@ -1788,7 +1822,10 @@ private struct HomeOfficialArtworkImage<Placeholder: View>: View {
             }
             guard !Task.isCancelled else { return }
             await HomeOfficialArtworkDiskCache.shared.store(data, for: url)
-            image = decoded
+            guard !Task.isCancelled else { return }
+            // Only artwork that had to be downloaded fades in.
+            withAnimation(CloudBoxMotion.arrive) { image = decoded }
+            loadedURL = url
             onEvent("loader-success")
         } catch is CancellationError {
             return
@@ -2143,47 +2180,6 @@ private struct RecentlyAddedEntry: Identifiable {
     }
 }
 
-/// Live status indicator: a solid dot with a slow expanding pulse ring.
-/// The pulse is purely decorative, runs on transform/opacity only, and is
-/// disabled entirely under Reduce Motion.
-private struct StatusOrb: View {
-    let color: Color
-    let animates: Bool
-
-    @State private var pulsing = false
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(color.opacity(0.55), lineWidth: 1)
-                .frame(width: 9, height: 9)
-                .scaleEffect(pulsing ? 2.1 : 1)
-                .opacity(pulsing ? 0 : 0.8)
-
-            Circle()
-                .fill(color)
-                .frame(width: 9, height: 9)
-        }
-        .frame(width: 14, height: 14)
-        .onAppear {
-            guard animates else { return }
-            withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false)) {
-                pulsing = true
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private struct HomePressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .opacity(configuration.isPressed ? 0.92 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
 private struct HomeDashboardState {
     var serverStatus: HomeServerStatus = .loading
     var uptimeSeconds: Int?
@@ -2412,12 +2408,15 @@ private struct DotWorld: View {
 
 /// The device → cloud → server link diagram. A phone chip on the left and a
 /// server chip on the right are joined by a connector line to a glowing cloud
-/// orb in the center. The connector tints green when the tailnet is online.
-/// Pure ornament — labels included to match the reference.
+/// orb in the center. The connector tints green when the tailnet is online, and
+/// one light crosses it for each live response the app receives.
 private struct ConnectionDiagram: View {
     let linkActive: Bool
+    let beat: Int
     let accent: Color
     let link: Color
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -2438,6 +2437,15 @@ private struct ConnectionDiagram: View {
                     (linkActive ? link : Color.white.opacity(0.18)),
                     style: StrokeStyle(lineWidth: 2, lineCap: .round)
                 )
+
+                TravellingLight(
+                    travel: CGFloat(beat),
+                    startX: endInset,
+                    endX: w - endInset,
+                    midY: midY,
+                    orbSize: orbSize
+                )
+                .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: beat)
 
                 // Left: this iPhone.
                 endpointChip(systemName: "iphone", label: "This iPhone", maxWidth: endInset * 2 - 4)
@@ -2491,29 +2499,91 @@ private struct ConnectionDiagram: View {
     }
 }
 
-/// Decorative equalizer bars for the Network Activity card — pure ornament (not
-/// real per-band data), kept restrained. Animates a gentle height shimmer unless
-/// Reduce Motion is on.
-private struct EqualizerBars: View {
-    let tint: Color
-    let animates: Bool
+/// The light that crosses the link once per beat and lifts the cloud's rim as it
+/// passes. `travel` grows by whole numbers, so it is invisible at rest.
+private struct TravellingLight: View, Animatable {
+    var travel: CGFloat
+    let startX: CGFloat
+    let endX: CGFloat
+    let midY: CGFloat
+    let orbSize: CGFloat
 
-    @State private var phase: CGFloat = 0
-    private let count = 34
-    // Fixed pseudo-random base heights so the silhouette is stable across redraws.
-    private let bases: [CGFloat] = (0..<34).map { i in
-        let n = sin(Double(i) * 1.7) * 0.5 + cos(Double(i) * 0.6) * 0.5
-        return CGFloat(0.35 + abs(n) * 0.6)
+    var animatableData: CGFloat {
+        get { travel }
+        set { travel = newValue }
     }
+
+    var body: some View {
+        let phase = travel - travel.rounded(.down)
+        let endFade = min(1, min(phase, 1 - phase) * 6)
+        let atCloud = max(0, 1 - abs(phase - 0.5) / 0.22)
+
+        ZStack {
+            Capsule()
+                .fill(CloudBoxMotion.edgeLight)
+                .frame(width: 14, height: 3)
+                .position(x: startX + (endX - startX) * phase, y: midY)
+                .opacity(Double(endFade))
+
+            Circle()
+                .stroke(CloudBoxMotion.edgeLight, lineWidth: 1.5)
+                .frame(width: orbSize + 5, height: orbSize + 5)
+                .position(x: (startX + endX) / 2, y: midY)
+                .opacity(Double(atCloud) * 0.8)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Recent live speed readings, newest on the right. Each lit bar is one value
+/// from a dashboard response; a dim stub is a slot with no reading yet.
+private struct SpeedHistory: Equatable {
+    static let capacity = 34
+    /// A longer silence starts a new history, so old readings never pass as recent.
+    private static let maximumGap: TimeInterval = 120
+
+    private(set) var total = 0
+    private var readings: [Int] = []
+    private var lastReadingAt: Date?
+
+    /// Consecutive slot ids, so a new reading slides the others left.
+    /// Ids below zero come before the first reading.
+    var slots: Range<Int> { (total - Self.capacity)..<total }
+
+    func reading(at slot: Int) -> Int? {
+        let index = slot - (total - readings.count)
+        return readings.indices.contains(index) ? readings[index] : nil
+    }
+
+    /// Full height is the highest recent reading, but never under 100 KB/s, so
+    /// idle chatter stays visibly low.
+    var ceiling: Int { max(readings.max() ?? 0, 100 * 1_024) }
+
+    mutating func record(_ bytesPerSecond: Int, at date: Date) {
+        if let lastReadingAt, date.timeIntervalSince(lastReadingAt) > Self.maximumGap {
+            readings.removeAll(keepingCapacity: true)
+        }
+        lastReadingAt = date
+        readings.append(max(0, bytesPerSecond))
+        if readings.count > Self.capacity { readings.removeFirst() }
+        total += 1
+    }
+}
+
+private struct SpeedHistoryBars: View {
+    let history: SpeedHistory
+    let tint: Color
 
     var body: some View {
         GeometryReader { geo in
             let spacing: CGFloat = 3
-            let barWidth = max(2, (geo.size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
+            let count = CGFloat(SpeedHistory.capacity)
+            let barWidth = max(2, (geo.size.width - spacing * (count - 1)) / count)
+            let ceiling = CGFloat(history.ceiling)
             HStack(alignment: .center, spacing: spacing) {
-                ForEach(0..<count, id: \.self) { i in
-                    let wobble = animates ? (sin(phase + CGFloat(i) * 0.5) * 0.12) : 0
-                    let h = min(1, max(0.12, bases[i] + wobble))
+                ForEach(history.slots, id: \.self) { slot in
+                    let reading = history.reading(at: slot)
+                    let fraction = CGFloat(reading ?? 0) / ceiling
                     Capsule()
                         .fill(
                             LinearGradient(
@@ -2521,18 +2591,15 @@ private struct EqualizerBars: View {
                                 startPoint: .top, endPoint: .bottom
                             )
                         )
-                        .frame(width: barWidth, height: geo.size.height * h)
+                        .opacity(reading == nil ? 0.22 : 1)
+                        .frame(width: barWidth, height: geo.size.height * (0.08 + 0.92 * fraction))
+                        .transition(.opacity)
                 }
             }
             .frame(maxHeight: .infinity, alignment: .center)
         }
-        .onAppear {
-            guard animates else { return }
-            withAnimation(.linear(duration: 2.2).repeatForever(autoreverses: false)) {
-                phase = .pi * 2
-            }
-        }
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

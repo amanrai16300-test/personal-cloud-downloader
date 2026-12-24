@@ -12,6 +12,8 @@ struct WebView: UIViewRepresentable {
     @Binding var isLoading: Bool
     @Binding var error: Error?
     var reloadGeneration: Int = 0
+    /// Called when a page starts arriving, before it has finished loading.
+    var onCommit: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -59,6 +61,10 @@ struct WebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             parent.isLoading = true
             parent.error = nil
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            parent.onCommit()
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

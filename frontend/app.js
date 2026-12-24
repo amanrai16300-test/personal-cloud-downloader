@@ -105,6 +105,17 @@ function setStatus(message, isError = false) {
   }, dismissAfter);
 }
 
+// Background polls must not cover a delete warning or submission error the user
+// has not had time to read. Losing the connection is shown once it is dismissed.
+function setBackgroundError(message) {
+  const showsOtherProblem = !statusText.hidden
+    && statusText.textContent !== message
+    && !statusText.classList.contains("offline")
+    && (statusText.classList.contains("warning") || statusText.classList.contains("error"));
+  if (!showsOtherProblem) setStatus(message, true);
+  else if (isConnectivityErrorMessage(message)) offlineStatusMessage = message;
+}
+
 function isConnectivityErrorMessage(message) {
   return message === "CloudBox server is unreachable" || message === "Server request timed out";
 }
@@ -509,16 +520,20 @@ function installCloudBoxTheme() {
       border-radius: 14px;
       box-shadow: none;
     }
-    .primary-button:hover {
-      background: var(--accent-strong);
+    @media (hover: hover) {
+      .primary-button:hover {
+        background: var(--accent-strong);
+      }
     }
     .ghost-button {
       background: var(--surface);
       color: var(--ink);
       border: 1px solid var(--line);
     }
-    .ghost-button:hover {
-      border-color: rgba(77, 150, 255, .40);
+    @media (hover: hover) {
+      .ghost-button:hover {
+        border-color: rgba(77, 150, 255, .40);
+      }
     }
     .action-button {
       background: var(--accent-soft);
@@ -531,28 +546,6 @@ function installCloudBoxTheme() {
       background: transparent;
       color: var(--danger);
       border: 1px solid rgba(248, 113, 113, .34);
-    }
-
-    /* Press feedback: a slight settle, motion-safe only. */
-    @media (prefers-reduced-motion: no-preference) {
-      .primary-button,
-      .ghost-button,
-      .action-button,
-      .trends-open-button,
-      .trends-back-button,
-      .trailer-button {
-        transition: transform 120ms ease, opacity 120ms ease,
-          background 150ms ease, border-color 150ms ease;
-      }
-      .primary-button:active,
-      .ghost-button:active,
-      .action-button:active,
-      .trends-open-button:active,
-      .trends-back-button:active,
-      .trailer-button:active {
-        transform: scale(.985);
-        opacity: .9;
-      }
     }
 
     /* ---- Cards ---- */
@@ -764,18 +757,18 @@ function installTrendsStyles() {
       font-weight: 750;
       padding: 0 16px;
       cursor: pointer;
-      transition: transform 180ms ease, border-color 180ms ease, background 180ms ease;
       text-decoration: none;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       white-space: nowrap;
     }
-    .trends-open-button:hover,
-    .trends-back-button:hover,
-    .trailer-button:hover {
-      transform: translateY(-1px);
-      border-color: rgba(77, 150, 255, .55);
+    @media (hover: hover) {
+      .trends-open-button:hover,
+      .trends-back-button:hover,
+      .trailer-button:hover {
+        border-color: rgba(77, 150, 255, .55);
+      }
     }
     .trends-view {
       margin: 24px 0;
@@ -843,12 +836,6 @@ function installTrendsStyles() {
       border-radius: 14px;
       background: #0E182D;
       overflow: hidden;
-      transition: transform 180ms ease, border-color 180ms ease, background 180ms ease;
-    }
-    .trend-card:hover {
-      transform: translateY(-3px);
-      border-color: rgba(77, 150, 255, .34);
-      background: #122036;
     }
     .trend-poster,
     .trend-placeholder {
@@ -1144,6 +1131,17 @@ function findRenderedControl(container, location) {
     [location.controlIndex] || null;
 }
 
+// Only for a card seen downloading and then reported completed by the server.
+// The class goes once played, so moving the card later cannot replay it.
+function markJustCompleted(element) {
+  element.classList.add("dl-card--just-completed");
+  element.addEventListener(
+    "animationend",
+    () => element.classList.remove("dl-card--just-completed"),
+    { once: true },
+  );
+}
+
 function reconcileRenderedRows(container, rows, emptyHtml) {
   const focusLocation = renderedControlLocation(container, document.activeElement);
   const openerLocation = renderedControlLocation(container, completedDeleteModalOpener);
@@ -1169,7 +1167,14 @@ function reconcileRenderedRows(container, rows, emptyHtml) {
     let element = existingRows.get(row.key);
     if (!element || element._cloudboxRenderSignature !== row.signature) {
       template.innerHTML = row.html.trim();
+      const previous = element;
       element = template.content.firstElementChild;
+      if (
+        previous?.classList.contains("dl-card--downloading")
+        && element.classList.contains("dl-card--completed")
+      ) {
+        markJustCompleted(element);
+      }
       element._cloudboxRenderKey = row.key;
       element._cloudboxRenderSignature = row.signature;
     } else {
@@ -1448,7 +1453,7 @@ function renderTorrents(torrents) {
       statusContent = `
         <div class="dl-progress" role="progressbar" aria-labelledby="${escapeHtml(titleId)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}">
           <div class="dl-bar">
-            <div class="dl-bar__fill" style="--progress: ${progress}%"></div>
+            <div class="dl-bar__fill" style="--progress: ${progress}%" data-torrent-progress-fill></div>
           </div>
         </div>
       `;
@@ -1470,7 +1475,7 @@ function renderTorrents(torrents) {
     const content = `
       <header class="dl-card__header">
         <h3 id="${escapeHtml(titleId)}" class="dl-card__title">${escapeHtml(name)}</h3>
-        ${status === "Downloading" ? `<span class="dl-card__percent">${progress}%</span>` : ""}
+        ${status === "Downloading" ? `<span class="dl-card__percent" data-torrent-percent>${progress}%</span>` : ""}
       </header>
       ${statusContent}
       <footer class="dl-card__footer">
@@ -1483,11 +1488,18 @@ function renderTorrents(torrents) {
 
     return {
       key: `torrent:${rowKey}`,
-      signature: content,
+      // Progress is left out: it updates in place, so the bar can glide.
+      signature: JSON.stringify([torrent.hash, name, status, timeText]),
       html: `<article class="dl-card dl-card--${stateClass}">${content}</article>`,
       update: (element) => {
         const order = String(index);
         if (element.style.order !== order) element.style.order = order;
+        if (status !== "Downloading") return;
+        const percent = element.querySelector("[data-torrent-percent]");
+        const fill = element.querySelector("[data-torrent-progress-fill]");
+        if (percent && percent.textContent !== `${progress}%`) percent.textContent = `${progress}%`;
+        fill?.style.setProperty("--progress", `${progress}%`);
+        element.querySelector('[role="progressbar"]')?.setAttribute("aria-valuenow", String(progress));
       },
     };
   });
@@ -1744,7 +1756,7 @@ async function refreshDirectDownloads() {
     renderTorrents(cachedTorrents);
 
     if (completed) {
-      refreshCompletedFiles().catch((error) => setStatus(error.message, true));
+      refreshCompletedFiles().catch((error) => setBackgroundError(error.message));
     }
   } catch (error) {
     if (refreshGeneration === directDataGeneration) {
@@ -1878,7 +1890,7 @@ function setDeleteConfirmationBusy(isBusy) {
   }
 }
 
-function showDeleteConfirmation(hash) {
+function showDeleteConfirmation(hash, opener) {
   if (isCompletedDeleteActive) return;
 
   const torrent = cachedTorrents.find((item) => item.hash === hash);
@@ -1892,6 +1904,7 @@ function showDeleteConfirmation(hash) {
   modal.querySelector("#deleteConfirmName").textContent = `${name} and its files will be deleted.`;
   setDeleteConfirmationBusy(false);
   modal.hidden = false;
+  activateCompletedDeleteModal(modal, opener);
 }
 
 function showDirectDeleteConfirmation(id, opener) {
@@ -2205,6 +2218,9 @@ async function refreshAll({ quiet = false, fullReconciliation = true } = {}) {
     if (fullReconciliation || !pendingRefreshMode) {
       pendingRefreshMode = fullReconciliation ? "full" : "torrent";
     }
+    // The queued run itself stays quiet, so it cannot replace a delete warning
+    // or a submission error that arrives before it starts.
+    if (!quiet) setStatus("Refreshing private backend...");
     return;
   }
 
@@ -2214,8 +2230,12 @@ async function refreshAll({ quiet = false, fullReconciliation = true } = {}) {
 
   const refreshGeneration = downloaderDataGeneration;
   isRefreshing = true;
-  refreshButton.disabled = true;
-  if (!quiet) setStatus("Refreshing private backend...");
+  // Background polls leave the button alone; dimming it every 5 seconds read as
+  // a flicker. A tap during a poll is queued above.
+  if (!quiet) {
+    refreshButton.disabled = true;
+    setStatus("Refreshing private backend...");
+  }
 
   try {
     let torrents;
@@ -2256,7 +2276,8 @@ async function refreshAll({ quiet = false, fullReconciliation = true } = {}) {
       if (error.isTorrentPollingFailure && isConnectivityErrorMessage(error.message)) {
         torrentList.classList.add("offline");
       }
-      setStatus(error.message, true);
+      if (quiet) setBackgroundError(error.message);
+      else setStatus(error.message, true);
     }
   } finally {
     finishInitialTorrentLoad();
@@ -2305,7 +2326,7 @@ torrentList.addEventListener("click", (event) => {
 
   const button = event.target.closest("[data-delete-hash]");
   if (!button) return;
-  showDeleteConfirmation(button.dataset.deleteHash);
+  showDeleteConfirmation(button.dataset.deleteHash, button);
 });
 
 completedFiles.addEventListener("click", (event) => {
@@ -2319,6 +2340,9 @@ completedFiles.addEventListener("click", (event) => {
   if (!copyButton) return;
   copyVlcLink(Number(copyButton.dataset.copyIndex)).catch((error) => setStatus(error.message, true));
 });
+
+// iOS WebKit only applies :active when the page listens for touches.
+document.addEventListener("touchstart", () => {}, { passive: true });
 
 installCloudBoxTheme();
 installDirectDownloadComposer();

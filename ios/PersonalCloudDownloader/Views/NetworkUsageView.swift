@@ -18,6 +18,9 @@ struct NetworkUsageView: View {
     @State private var autoRefreshTask: Task<Void, Never>?
     @State private var isVisible = false
     @State private var refreshGeneration = 0
+    /// Raised once per successful response.
+    @State private var heartbeat = 0
+    @State private var lastSuccessAt: Date?
 
     // MARK: Palette — mirrored from the Home redesign tokens.
     private let screenBackground = Color(red: 0.008, green: 0.022, blue: 0.055)
@@ -231,9 +234,10 @@ struct NetworkUsageView: View {
 
                 Spacer(minLength: 8)
 
-                LivePulseDot(
+                CloudBoxHeartbeatDot(
                     color: errorMessage == nil ? premiumBlue : warningOrange,
-                    animates: !reduceMotion
+                    beat: heartbeat,
+                    frameSize: 20
                 )
 
                 Text(connectionStatusText)
@@ -271,23 +275,21 @@ struct NetworkUsageView: View {
                 .padding(.bottom, 11)
 
             HStack(spacing: 6) {
-                Image(systemName: isLoading ? "arrow.triangle.2.circlepath" : "clock")
+                Image(systemName: "clock")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(mutedText)
                     .accessibilityHidden(true)
 
-                Text(isLoading ? "Refreshing latest counters" : "Updated")
+                Text("Updated")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(mutedText)
                     .lineLimit(2)
 
-                if !isLoading {
-                    Text(usage.updatedAtDisplay)
-                        .font(.system(.caption, design: .monospaced, weight: .bold))
-                        .foregroundStyle(Color.white.opacity(0.92))
-                        .lineLimit(2)
-                        .contentTransition(.opacity)
-                }
+                Text(usage.updatedAtDisplay)
+                    .font(.system(.caption, design: .monospaced, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.92))
+                    .lineLimit(2)
+                    .contentTransition(.numericText())
 
                 Spacer(minLength: 8)
 
@@ -334,9 +336,15 @@ struct NetworkUsageView: View {
         }
     }
 
+    /// Describes the data on screen. The 12-second background refresh stays
+    /// silent, but counters older than two refreshes (after returning to the
+    /// app or tab) are not called live while new ones load.
     private var connectionStatusText: String {
-        if isLoading { return "Refreshing" }
-        return errorMessage == nil ? "Live data" : "Last refresh failed"
+        if errorMessage != nil { return "Last refresh failed" }
+        if isLoading, let lastSuccessAt, Date().timeIntervalSince(lastSuccessAt) > 30 {
+            return "Refreshing"
+        }
+        return "Live data"
     }
 
     // MARK: Summary tiles — flat raised pair, no gradients or glow.
@@ -388,7 +396,7 @@ struct NetworkUsageView: View {
                     .monospacedDigit()
                     .foregroundStyle(Color.white)
                     .lineLimit(2)
-                    .contentTransition(.opacity)
+                    .contentTransition(.numericText())
 
                 Text(detail)
                     .font(.caption2.weight(.medium))
@@ -466,7 +474,7 @@ struct NetworkUsageView: View {
                 .font(.system(.subheadline, design: .monospaced, weight: .bold))
                 .foregroundStyle(Color.white.opacity(0.94))
                 .lineLimit(2)
-                .contentTransition(.opacity)
+                .contentTransition(.numericText())
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 10)
@@ -763,44 +771,14 @@ struct NetworkUsageView: View {
             guard generation == refreshGeneration else { return }
             usage = response
             errorMessage = nil
+            heartbeat += 1
+            lastSuccessAt = Date()
         } catch is CancellationError {
             return
         } catch {
             guard generation == refreshGeneration else { return }
             errorMessage = usage == nil ? "Could not load network usage." : "Last refresh failed."
         }
-    }
-}
-
-/// Live indicator: solid dot with a slow expanding pulse ring — the same
-/// decorative pattern as the Home status orb. Transform/opacity only and
-/// disabled entirely under Reduce Motion.
-private struct LivePulseDot: View {
-    let color: Color
-    let animates: Bool
-
-    @State private var pulsing = false
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(color.opacity(0.55), lineWidth: 1)
-                .frame(width: 9, height: 9)
-                .scaleEffect(pulsing ? 2.1 : 1)
-                .opacity(pulsing ? 0 : 0.8)
-
-            Circle()
-                .fill(color)
-                .frame(width: 9, height: 9)
-        }
-        .frame(width: 20, height: 20)
-        .onAppear {
-            guard animates else { return }
-            withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false)) {
-                pulsing = true
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 

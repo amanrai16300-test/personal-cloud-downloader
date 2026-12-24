@@ -18,6 +18,9 @@ struct MarkdownConverterView: View {
     @State private var convertedURL: String?
     @State private var retrySnapshot: MarkdownRetrySnapshot?
     @State private var isConverting = false
+    @State private var isPreviewDimmed = false
+    @State private var didCopy = false
+    @State private var copyResetTask: Task<Void, Never>?
     @State private var conversionGeneration = 0
     @State private var isPickerPresented = false
     @State private var isSharePresented = false
@@ -306,6 +309,15 @@ struct MarkdownConverterView: View {
                 RenderedMarkdownPreview(markdown: markdown)
                     .padding(16)
             }
+            // The last result steps back while a new one is on its way. Driven
+            // from onChange so only opacity animates, never the text layout.
+            .opacity(isPreviewDimmed ? 0.4 : 1)
+            .onChange(of: isConverting) { converting in
+                withAnimation(CloudBoxMotion.arrive) {
+                    isPreviewDimmed = converting && hasMarkdown
+                }
+            }
+            .onChange(of: markdown) { _ in resetCopied() }
             .frame(maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
             .background(inputWell, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
@@ -329,10 +341,17 @@ struct MarkdownConverterView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
             if hasMarkdown {
-                Button("Copy", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = markdown
+                Button(action: copyMarkdown) {
+                    // Both labels are laid out, so the bar never shifts.
+                    ZStack {
+                        Label("Copy", systemImage: "doc.on.doc")
+                            .opacity(didCopy ? 0 : 1)
+                        Label("Copied", systemImage: "checkmark")
+                            .opacity(didCopy ? 1 : 0)
+                    }
                 }
                 .buttonStyle(ConverterActionButtonStyle())
+                .accessibilityLabel(didCopy ? "Copied" : "Copy")
 
                 Button("Share", systemImage: "square.and.arrow.up") {
                     isSharePresented = true
@@ -409,6 +428,24 @@ struct MarkdownConverterView: View {
         markdown = ""
         errorMessage = nil
         emptyResultMessage = nil
+    }
+
+    private func copyMarkdown() {
+        UIPasteboard.general.string = markdown
+        withAnimation(CloudBoxMotion.press) { didCopy = true }
+        UIAccessibility.post(notification: .announcement, argument: "Copied")
+        copyResetTask?.cancel()
+        copyResetTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(CloudBoxMotion.leave) { didCopy = false }
+        }
+    }
+
+    private func resetCopied() {
+        copyResetTask?.cancel()
+        copyResetTask = nil
+        didCopy = false
     }
 
     private func dismissKeyboard() {
@@ -774,9 +811,8 @@ private struct ConverterPillStyle: ButtonStyle {
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .stroke(isProminent ? Color.white.opacity(0.18) : tint.opacity(0.30), lineWidth: 1)
             }
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .opacity(!isEnabled ? 0.42 : (configuration.isPressed ? 0.82 : 1))
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .cloudBoxPressEffect(isPressed: configuration.isPressed, size: .control, edgeRadius: 13)
+            .opacity(isEnabled ? 1 : 0.42)
     }
 }
 
@@ -792,9 +828,8 @@ private struct ConverterIconButtonStyle: ButtonStyle {
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .stroke(Color(red: 0.70, green: 0.82, blue: 1.0).opacity(0.28), lineWidth: 1)
             }
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .opacity(!isEnabled ? 0.42 : (configuration.isPressed ? 0.82 : 1))
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .cloudBoxPressEffect(isPressed: configuration.isPressed, size: .compact, edgeRadius: 13)
+            .opacity(isEnabled ? 1 : 0.42)
     }
 }
 
@@ -820,9 +855,8 @@ private struct ConverterActionButtonStyle: ButtonStyle {
                         lineWidth: 1
                     )
             }
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .opacity(!isEnabled ? 0.42 : (configuration.isPressed ? 0.78 : 1))
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .cloudBoxPressEffect(isPressed: configuration.isPressed, size: .control, edgeRadius: 999)
+            .opacity(isEnabled ? 1 : 0.42)
     }
 }
 

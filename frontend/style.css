@@ -1,26 +1,38 @@
 :root {
-  color-scheme: light;
+  color-scheme: dark;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: oklch(96% 0.012 205);
-  color: oklch(20% 0.026 220);
-  --page: oklch(96% 0.012 205);
-  --ink: oklch(20% 0.026 220);
-  --surface: oklch(99% 0.007 205);
-  --surface-strong: oklch(93.8% 0.018 205);
-  --panel: oklch(26% 0.038 225);
-  --panel-soft: oklch(32% 0.045 220);
-  --panel-ink: oklch(96% 0.009 205);
-  --line: oklch(85% 0.022 205);
-  --muted: oklch(48% 0.025 220);
-  --accent: oklch(56% 0.13 169);
-  --accent-strong: oklch(43% 0.11 169);
-  --accent-soft: oklch(92% 0.055 169);
-  --danger: oklch(50% 0.14 28);
-  --danger-soft: oklch(95% 0.03 28);
-  --ok-soft: oklch(93% 0.055 150);
-  --wait-soft: oklch(93% 0.02 235);
-  --radius: 22px;
-  --shadow: 0 24px 60px oklch(45% 0.035 220 / 0.16);
+  background: var(--page);
+  color: var(--ink);
+  /* Same values the CloudBox theme in app.js applies, so the first paint is
+     already navy instead of flashing the old light palette. */
+  --page: #02060E;
+  --ink: #F2F6FF;
+  --surface: #091120;
+  --surface-strong: rgba(255, 255, 255, .10);
+  --panel: #091120;
+  --panel-soft: #0E182D;
+  --panel-ink: #F2F6FF;
+  --line: rgba(255, 255, 255, .08);
+  --muted: #8FA3C7;
+  --accent: #4D96FF;
+  --accent-strong: #6FAAFF;
+  --accent-soft: rgba(77, 150, 255, .14);
+  --danger: #F87171;
+  --danger-soft: rgba(248, 113, 113, .12);
+  --ok-soft: rgba(74, 222, 128, .15);
+  --wait-soft: rgba(143, 163, 199, .14);
+  --radius: 20px;
+  --shadow: none;
+  --edge-light: rgba(184, 224, 255, .55);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --dur-press: 90ms;
+  --dur-short: 220ms;
+  --dur-glide: 700ms;
+}
+
+html,
+body {
+  overflow-x: clip;
 }
 
 * {
@@ -44,9 +56,8 @@ body {
   margin: 0;
   min-height: 100vh;
   background:
-    linear-gradient(135deg, oklch(89% 0.035 185) 0 22%, transparent 22%),
-    radial-gradient(circle at 85% 8%, oklch(88% 0.045 155), transparent 24rem),
-    linear-gradient(180deg, oklch(98% 0.009 205), var(--page));
+    radial-gradient(circle at 90% -5%, rgba(77, 150, 255, .13), transparent 24rem),
+    var(--page);
 }
 
 button,
@@ -270,10 +281,10 @@ textarea {
   max-width: 100%;
   resize: vertical;
   min-height: 116px;
-  border: 1px solid oklch(70% 0.03 210 / 0.55);
+  border: 1px solid var(--line);
   border-radius: 16px;
   padding: 14px;
-  background: oklch(98% 0.006 205);
+  background: #060D1C;
   color: inherit;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -283,7 +294,7 @@ textarea {
 
 textarea:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 4px oklch(75% 0.07 178 / 0.28);
+  box-shadow: 0 0 0 3px rgba(77, 150, 255, .22);
 }
 
 .primary-button,
@@ -298,12 +309,7 @@ textarea:focus {
   width: 100%;
   margin-top: 12px;
   background: var(--accent);
-  color: oklch(98% 0.006 190);
-  box-shadow: 0 16px 26px oklch(42% 0.12 169 / 0.28);
-}
-
-.primary-button:hover {
-  background: var(--accent-strong);
+  color: #051023;
 }
 
 .ghost-button {
@@ -321,7 +327,7 @@ textarea:focus {
   left: 50%;
   bottom: max(16px, env(safe-area-inset-bottom));
   z-index: 100;
-  width: min(calc(100vw - 28px), 420px);
+  width: min(calc(100% - 28px), 420px);
   min-height: 0;
   margin: 0;
   padding: 12px 16px;
@@ -538,8 +544,8 @@ textarea:focus {
 
 .dl-bar__fill {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--progress, 0%);
+  inset: 0;
+  transform: translateX(calc(var(--progress, 0%) - 100%));
   border-radius: inherit;
   background: var(--accent);
 }
@@ -556,9 +562,11 @@ textarea:focus {
   font-weight: 700;
 }
 
-.dl-delete:hover {
-  border-color: rgba(248, 113, 113, 0.28);
-  background: var(--danger-soft);
+@media (hover: hover) {
+  .dl-delete:hover {
+    border-color: rgba(248, 113, 113, 0.28);
+    background: var(--danger-soft);
+  }
 }
 
 .dl-skeleton {
@@ -664,6 +672,86 @@ textarea:focus {
   outline-offset: 3px;
 }
 
+/* ---- Interaction: light means something happened ----
+   Pressed controls sink and their edge lights, as in the iOS app. Reduced
+   motion keeps the light and drops the movement. */
+button,
+.action-button,
+.trailer-button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+:is(button, .action-button, .trailer-button):active:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--edge-light);
+}
+
+:is(button, a):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .action-button,
+  .trailer-button {
+    transition:
+      transform var(--dur-short) var(--ease-out),
+      box-shadow var(--dur-short) var(--ease-out),
+      background-color var(--dur-short) var(--ease-out),
+      border-color var(--dur-short) var(--ease-out);
+  }
+
+  :is(button, .action-button, .trailer-button):active:not(:disabled) {
+    transform: scale(.97);
+    transition-duration: var(--dur-press);
+  }
+
+  .dl-bar__fill {
+    transition: transform var(--dur-glide) var(--ease-out);
+  }
+
+  /* The blue rail withdraws downward and leaves the green one behind it. */
+  .dl-card--just-completed::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: var(--accent);
+    transform-origin: bottom;
+    animation: dl-rail-complete var(--dur-glide) var(--ease-out) both;
+  }
+
+  #deleteConfirmModal > div {
+    animation: cb-fade-in var(--dur-short) var(--ease-out);
+  }
+
+  #deleteConfirmModal > section {
+    animation: cb-dialog-in var(--dur-short) var(--ease-out);
+  }
+
+  #status.status-line {
+    animation: cb-toast-in var(--dur-short) var(--ease-out);
+  }
+}
+
+@keyframes dl-rail-complete {
+  from { transform: scaleY(1); }
+  to { transform: scaleY(0); }
+}
+
+@keyframes cb-fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes cb-dialog-in {
+  from { opacity: 0; scale: .96; }
+}
+
+@keyframes cb-toast-in {
+  from { opacity: 0; translate: 0 8px; }
+}
+
 .file-card .actions {
   margin-top: 10px;
 }
@@ -694,7 +782,7 @@ textarea:focus {
     right: max(24px, env(safe-area-inset-right));
     bottom: 24px;
     left: auto;
-    width: min(360px, calc(100vw - 48px));
+    width: min(360px, calc(100% - 48px));
     transform: none;
   }
 

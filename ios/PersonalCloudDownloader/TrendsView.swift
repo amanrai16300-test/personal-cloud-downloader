@@ -406,7 +406,7 @@ private struct TrendCard: View {
                             }
                             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                    .buttonStyle(TrendPressStyle())
+                    .buttonStyle(CloudBoxPressStyle(size: .control, edgeRadius: 10))
                     .accessibilityLabel("Watch trailer for \(item.title)")
                 }
             }
@@ -509,14 +509,10 @@ private struct TrendCard: View {
     private var poster: some View {
         Group {
             if let posterURL = item.posterURL {
-                AsyncImage(url: posterURL) { phase in
+                AsyncImage(url: posterURL, transaction: Transaction(animation: CloudBoxMotion.arrive)) { phase in
                     switch phase {
                     case .empty:
-                        posterPlaceholder(text: "Loading")
-                            .overlay {
-                                ProgressView()
-                                    .tint(.white)
-                            }
+                        posterPlaceholder(text: nil)
                     case .success(let image):
                         image
                             .resizable()
@@ -538,7 +534,7 @@ private struct TrendCard: View {
         .accessibilityHidden(true)
     }
 
-    private func posterPlaceholder(text: String) -> some View {
+    private func posterPlaceholder(text: String?) -> some View {
         ZStack {
             LinearGradient(
                 colors: [
@@ -550,26 +546,17 @@ private struct TrendCard: View {
                 endPoint: .bottomTrailing
             )
 
-            VStack(spacing: 8) {
-                Image(systemName: "photo")
-                    .font(.system(size: 28, weight: .semibold))
-                Text(text)
-                    .font(.caption.weight(.bold))
+            if let text {
+                VStack(spacing: 8) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 28, weight: .semibold))
+                    Text(text)
+                        .font(.caption.weight(.bold))
+                }
+                .foregroundStyle(Color.white.opacity(0.58))
             }
-            .foregroundStyle(Color.white.opacity(0.58))
         }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-}
-
-/// Press feedback for the trailer action, consistent with the press styles
-/// used across the redesigned CloudBox screens.
-private struct TrendPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.88 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

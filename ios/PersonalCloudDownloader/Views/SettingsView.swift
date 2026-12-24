@@ -309,7 +309,7 @@ struct SettingsView: View {
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
-            .buttonStyle(SettingsPressStyle())
+            .buttonStyle(CloudBoxPressStyle(edgeRadius: 18))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Open Tailscale")
             .accessibilityValue("Private connection and VPN route")
@@ -360,6 +360,7 @@ struct SettingsView: View {
         Image(systemName: "arrow.up.right")
             .font(.system(size: 14, weight: .bold))
             .foregroundStyle(premiumBlue)
+            .cloudBoxPressNudge(x: 2, y: -2)
             .frame(width: 34, height: 34)
             .background(premiumBlue.opacity(0.12), in: Circle())
             .accessibilityHidden(true)
@@ -389,16 +390,6 @@ struct SettingsView: View {
                     .stroke(tint.opacity(0.30), lineWidth: 1)
             }
             .accessibilityHidden(true)
-    }
-}
-
-/// Press feedback consistent with the Home action row and tab bar.
-private struct SettingsPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .opacity(configuration.isPressed ? 0.92 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

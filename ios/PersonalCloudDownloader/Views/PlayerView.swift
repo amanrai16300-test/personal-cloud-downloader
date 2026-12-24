@@ -161,6 +161,7 @@ struct PlayerView: View {
                         .font(.title)
                         .foregroundStyle(.white, .black.opacity(0.4))
                 }
+                .buttonStyle(CloudBoxPressStyle(size: .compact))
                 .padding()
             } else {
                 // Fullscreen VLC runs on its OWN controller (see
@@ -182,6 +183,7 @@ struct PlayerView: View {
                         streamURL: streamURL,
                         resumeKey: video.path,
                         title: video.displayName,
+                        stillURL: video.thumbnailImageURL,
                         landscapeSize: geo.size,
                         safeInsets: geo.safeAreaInsets,
                         onClose: { isFullscreen = false }
@@ -227,7 +229,7 @@ struct PlayerView: View {
                 .overlay(Circle().stroke(.white.opacity(0.12), lineWidth: 1))
                 .contentShape(Circle())
         }
-        .buttonStyle(PlayerPressStyle())
+        .buttonStyle(CloudBoxPressStyle(size: .compact, edgeRadius: 999))
         .padding(12)
     }
 
@@ -273,7 +275,10 @@ struct PlayerView: View {
             VideoPlayer(player: player)
                 .frame(maxWidth: .infinity)
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                .overlay { avStateOverlay }
+                .overlay {
+                    ZStack { avStateOverlay }
+                        .animation(CloudBoxMotion.arrive, value: avState)
+                }
                 .overlay(alignment: .topTrailing) {
                     if !isFullscreen { fullscreenButton }
                 }
@@ -529,7 +534,11 @@ struct PlayerView: View {
     private var avStateOverlay: some View {
         switch avState {
         case .loading:
-            loadingOverlay("Loading…")
+            ZStack {
+                OpeningStill(url: video.thumbnailImageURL)
+                loadingOverlay("Loading…")
+            }
+            .transition(.opacity)
         case .failed:
             failedOverlay(action: replayAV)
         case .ended:
@@ -607,7 +616,7 @@ struct PlayerView: View {
                 }
                 .foregroundStyle(.white)
             }
-            .buttonStyle(PlayerPressStyle())
+            .buttonStyle(CloudBoxPressStyle(size: .compact))
         }
     }
 
@@ -719,7 +728,7 @@ struct PlayerView: View {
                 .frame(width: 56, height: 56)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(PlayerPressStyle())
+        .buttonStyle(CloudBoxPressStyle(size: .compact))
     }
 
     /// Whether the inline VLC surface should mount a live player. In direct-open
@@ -826,6 +835,8 @@ private struct VLCFullscreenView: View {
     let resumeKey: String
     /// Clean video title shown centered in the top bar (e.g. the filename).
     let title: String
+    /// Generated thumbnail shown only until playback first becomes ready.
+    let stillURL: URL?
     /// The real landscape screen size this whole view is laid out in (the device
     /// is rotated to true landscape while fullscreen). Video + chrome share this
     /// frame; it also doubles as the VLC Fill/Cover drawable surface.
@@ -853,6 +864,9 @@ private struct VLCFullscreenView: View {
     @State private var brightnessBeforeFullscreen: CGFloat?
     @State private var didRestoreBrightness = false
     @State private var gestureStartVolume: Float = SystemVolumeController.shared.volume
+    /// Finger travel already spent recognising the swipe, so the level starts
+    /// from its current value instead of jumping.
+    @State private var gestureStartTranslation: CGFloat = 0
     @State private var adjustmentOverlay: AdjustmentOverlay?
     @State private var adjustmentOverlayHideTask: DispatchWorkItem?
     @State private var isSearchingSubtitles = false
@@ -880,9 +894,23 @@ private struct VLCFullscreenView: View {
     /// seek (which VLC performs immediately).
     @State private var skipFlash: SkipDirection?
 
+    /// Set once playback first becomes ready, so later rebuffering never
+    /// covers the paused frame with the opening still.
+    @State private var hasStartedPlayback = false
+
+    /// Side label for a ±10s swipe, which otherwise gives no feedback while the
+    /// controls are hidden.
+    @State private var swipeSkipNotice: SwipeSkipNotice?
+    @State private var swipeSkipHideTask: DispatchWorkItem?
+
     private enum SkipDirection {
         case backward
         case forward
+    }
+
+    private struct SwipeSkipNotice: Equatable {
+        let direction: SkipDirection
+        let text: String
     }
 
     /// Battery snapshot for the top bar indicator. -1 / .unknown until
@@ -949,6 +977,8 @@ private struct VLCFullscreenView: View {
             VLCPlayerView(url: streamURL, resumeKey: resumeKey, controller: fsVlc)
                 .frame(width: landscapeSize.width, height: landscapeSize.height)
 
+            openingStillLayer
+
             // Full-area tap/swipe target. Above the video, below the bars/buttons
             // so direct drags on the top timeline still go to the timeline.
             Color.clear
@@ -966,7 +996,7 @@ private struct VLCFullscreenView: View {
             // State overlay (spinner / replay) centered over the video.
             overlay
 
-            adjustmentOverlayView
+            gestureFeedbackLayer
 
             VStack {
                 Spacer()
@@ -1002,7 +1032,7 @@ private struct VLCFullscreenView: View {
                                 .background(.black.opacity(0.45), in: Circle())
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(PlayerPressStyle())
+                        .buttonStyle(CloudBoxPressStyle(size: .compact, edgeRadius: 999))
                         .accessibilityLabel("Unlock controls")
                         .accessibilityHint("Restores the playback controls.")
                         Spacer()
@@ -1021,6 +1051,10 @@ private struct VLCFullscreenView: View {
         // own live clock instead.
         .statusBarHidden(true)
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
+        .animation(.easeInOut(duration: 0.2), value: unlockControlVisible)
+        .onChange(of: fsVlc.playbackState) { state in
+            if state == .ready { hasStartedPlayback = true }
+        }
         .onAppear {
             captureFullscreenBrightnessIfNeeded()
             wallClockText = Self.wallClockFormatter.string(from: Date())
@@ -1079,6 +1113,7 @@ private struct VLCFullscreenView: View {
             autoHideTask?.cancel()
             adjustmentOverlayHideTask?.cancel()
             unlockHideTask?.cancel()
+            swipeSkipHideTask?.cancel()
             UIDevice.current.isBatteryMonitoringEnabled = false
             fsVlc.teardown()
         }
@@ -1181,6 +1216,7 @@ private struct VLCFullscreenView: View {
                         videoGestureMode = mode
                         gestureStartBrightness = UIScreen.main.brightness
                         gestureStartVolume = SystemVolumeController.shared.volume
+                        gestureStartTranslation = vertical
                         updateVerticalAdjustment(mode: mode, translationY: vertical)
                     }
                 } else if videoGestureMode == .brightness || videoGestureMode == .volume {
@@ -1204,8 +1240,10 @@ private struct VLCFullscreenView: View {
 
                 if videoGestureMode == .horizontal || isHorizontalSwipe {
                     if horizontal > 0 {
+                        showSwipeSkipNotice(.forward)
                         fsVlc.skipForward()
                     } else {
+                        showSwipeSkipNotice(.backward)
                         fsVlc.skipBackward()
                     }
                 } else if isTap {
@@ -1218,7 +1256,10 @@ private struct VLCFullscreenView: View {
     }
 
     private func updateVerticalAdjustment(mode: VideoGestureMode, translationY: CGFloat) {
-        let delta = Float(-translationY / max(landscapeSize.height, 1)) * 1.2
+        let travel = translationY - gestureStartTranslation
+        // 44pt is spent recognising the swipe; leaving it out of the range keeps
+        // a full sweep within reach.
+        let delta = Float(-travel / max(landscapeSize.height - 44, 1)) * 1.2
         switch mode {
         case .brightness:
             let value = clamp(Double(gestureStartBrightness) + Double(delta))
@@ -1302,6 +1343,80 @@ private struct VLCFullscreenView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + adjustmentOverlayHideDelay, execute: task)
     }
 
+    private var showsOpeningStill: Bool {
+        !hasStartedPlayback && fsVlc.playbackState == .loading
+    }
+
+    private var openingStillLayer: some View {
+        ZStack {
+            if showsOpeningStill {
+                OpeningStill(url: stillURL)
+                    .transition(.opacity)
+            }
+        }
+        .animation(CloudBoxMotion.arrive, value: showsOpeningStill)
+        .allowsHitTesting(false)
+    }
+
+    /// Transient swipe feedback: the level panel and the skip label.
+    private var gestureFeedbackLayer: some View {
+        ZStack {
+            ZStack { adjustmentOverlayView }
+                .animation(CloudBoxMotion.leave, value: adjustmentOverlay == nil)
+            ZStack { swipeSkipNoticeView }
+                .animation(CloudBoxMotion.leave, value: swipeSkipNotice)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// Call before the skip. States the distance VLC can really move, since it
+    /// clamps at both ends, and stays silent when the stream cannot seek.
+    private func showSwipeSkipNotice(_ direction: SkipDirection) {
+        guard fsVlc.player.isSeekable else { return }
+
+        let elapsedMs = Int(fsVlc.player.time.intValue)
+        let text: String
+        switch direction {
+        case .backward:
+            let seconds = min(10, max(0, elapsedMs) / 1_000)
+            text = seconds > 0 ? "−\(seconds)s" : "Start"
+        case .forward:
+            let remainingMs = validDurationMs.map { Int($0) - elapsedMs }
+            let seconds = min(10, max(0, remainingMs ?? 10_000) / 1_000)
+            text = seconds > 0 ? "+\(seconds)s" : "End"
+        }
+
+        swipeSkipHideTask?.cancel()
+        swipeSkipNotice = SwipeSkipNotice(direction: direction, text: text)
+        let task = DispatchWorkItem { swipeSkipNotice = nil }
+        swipeSkipHideTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: task)
+    }
+
+    @ViewBuilder
+    private var swipeSkipNoticeView: some View {
+        if let swipeSkipNotice {
+            let isForward = swipeSkipNotice.direction == .forward
+            VStack(spacing: 6) {
+                Image(systemName: isForward ? "forward.fill" : "backward.fill")
+                    .font(.title3.weight(.semibold))
+                Text(swipeSkipNotice.text)
+                    .font(.caption.monospacedDigit().weight(.semibold))
+            }
+            .foregroundStyle(.white)
+            .frame(width: 84, height: 72)
+            .background(.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.leading, 40 + safeInsets.leading)
+            .padding(.trailing, 40 + safeInsets.trailing)
+            .frame(maxWidth: .infinity, alignment: isForward ? .trailing : .leading)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            // Each side is its own label, so reversing cross-fades in place.
+            .id(isForward)
+            .transition(.opacity)
+        }
+    }
+
     private func clamp(_ value: Double) -> Double {
         min(max(value, 0), 1)
     }
@@ -1375,7 +1490,7 @@ private struct VLCFullscreenView: View {
                     }
                     .foregroundStyle(.white)
                 }
-                .buttonStyle(PlayerPressStyle())
+                .buttonStyle(CloudBoxPressStyle(size: .compact))
                 .accessibilityLabel("Replay")
             }
         case .ready:
@@ -1511,7 +1626,7 @@ private struct VLCFullscreenView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(PlayerPressStyle())
+                .buttonStyle(CloudBoxPressStyle(size: .compact))
                 .accessibilityLabel("Close player")
 
                 TimelineSlider(
@@ -1536,6 +1651,9 @@ private struct VLCFullscreenView: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.white.opacity(0.95))
                     }
+                    // White on the amber fill is about 2.4:1; the dark halo
+                    // keeps the title and times readable without recolouring it.
+                    .shadow(color: .black.opacity(0.85), radius: 2)
                     .padding(.horizontal, 12)
                     .allowsHitTesting(false)
                 }
@@ -1786,7 +1904,7 @@ private struct VLCFullscreenView: View {
                 .background(.black.opacity(0.45), in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(PlayerPressStyle())
+        .buttonStyle(CloudBoxPressStyle(size: .compact, edgeRadius: 999))
         .padding(.leading, 4)
         .accessibilityLabel("Lock controls")
         .accessibilityHint("Hides and disables the playback controls.")
@@ -1838,7 +1956,7 @@ private struct VLCFullscreenView: View {
             .background(.black.opacity(0.45), in: Capsule())
             .contentShape(Capsule())
         }
-        .buttonStyle(PlayerPressStyle())
+        .buttonStyle(CloudBoxPressStyle(size: .control, edgeRadius: 999))
         .padding(.trailing, 4)
         .accessibilityLabel("\(fsVlc.aspectMode.label) aspect ratio")
         .accessibilityHint("Changes video scaling.")
@@ -1858,17 +1976,32 @@ private struct VLCFullscreenView: View {
                 .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(PlayerPressStyle())
+        .buttonStyle(CloudBoxPressStyle(size: .compact))
         .accessibilityLabel(Text(accessibilityLabel))
     }
 }
 
-private struct PlayerPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .opacity(configuration.isPressed ? 0.88 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+/// The video's own thumbnail, dimmed, shown while the stream is being opened.
+/// It loads independently of the player engines: playback never waits for it,
+/// and it is removed the moment the player reports it is ready.
+private struct OpeningStill: View {
+    let url: URL?
+
+    var body: some View {
+        if let url {
+            AsyncImage(url: url, transaction: Transaction(animation: CloudBoxMotion.arrive)) { phase in
+                if let image = phase.image {
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .opacity(0.6)
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 }
 
@@ -1964,6 +2097,8 @@ private struct TimelineSlider: View {
     /// True between drag start and end, so the gesture only fires `onScrubBegan`
     /// once and maps subsequent moves to the live fill.
     @State private var dragging = false
+    @State private var isAtEnd = false
+    @State private var endStop = UIImpactFeedbackGenerator(style: .light)
 
     var body: some View {
         GeometryReader { geo in
@@ -1975,22 +2110,37 @@ private struct TimelineSlider: View {
                 // Unfilled (remaining) track — dim.
                 Rectangle()
                     .fill(.black.opacity(0.42))
+                    .overlay { Color.white.opacity(dragging ? 0.12 : 0) }
 
                 // Watched (filled) track.
                 Rectangle()
                     .fill(Color(red: 0.86, green: 0.61, blue: 0.18))
                     .frame(width: fillWidth)
+                    .overlay(alignment: .trailing) {
+                        // Lit playhead edge, only while the finger is down.
+                        Rectangle()
+                            .fill(.white)
+                            .frame(width: 2)
+                            .opacity(dragging ? 1 : 0)
+                    }
             }
+            .animation(dragging ? CloudBoxMotion.press : CloudBoxMotion.release, value: dragging)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle()) // full-height tap/drag target
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
+                        let fraction = min(max(value.location.x / width, 0), 1)
+                        let reachedEnd = fraction <= 0 || fraction >= 1
                         if !dragging {
                             dragging = true
+                            endStop.prepare()
                             onScrubBegan()
+                        } else if reachedEnd && !isAtEnd {
+                            // One tick on arriving at either end of the film.
+                            endStop.impactOccurred()
                         }
-                        let fraction = min(max(value.location.x / width, 0), 1)
+                        isAtEnd = reachedEnd
                         progress = Double(fraction)
                     }
                     .onEnded { value in

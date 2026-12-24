@@ -96,7 +96,7 @@ struct RootTabView: View {
             CloudBoxTabBar(selection: $selection)
         }
         .overlay(alignment: .top) {
-            reconnectIndicator
+            ReconnectPill(status: reconnectCoordinator.status)
                 .padding(.top, 8)
         }
         .tint(Color(red: 0.42, green: 0.76, blue: 1.0))
@@ -116,26 +116,81 @@ struct RootTabView: View {
             networkRefreshToken += 1
         }
     }
+}
 
-    @ViewBuilder
-    private var reconnectIndicator: some View {
-        switch reconnectCoordinator.status {
-        case .idle, .connected:
-            EmptyView()
-        case .reconnecting:
-            Label("Reconnecting…", systemImage: "network")
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(.ultraThinMaterial, in: Capsule())
-        case .unavailable:
-            Link(destination: URL(string: "tailscale://")!) {
-                Label("Server unavailable · Open Tailscale", systemImage: "wifi.exclamationmark")
+/// Presents the coordinator's status without flicker. A reconnect that finishes
+/// quickly shows nothing; a slow one appears, resolves to "Connected" and
+/// leaves. Presentation only: probes and refreshes never wait for it.
+private struct ReconnectPill: View {
+    let status: ForegroundReconnectCoordinator.Status
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown: ForegroundReconnectCoordinator.Status?
+
+    var body: some View {
+        ZStack {
+            switch shown {
+            case .reconnecting:
+                Label("Reconnecting…", systemImage: "network")
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Color.orange.opacity(0.88), in: Capsule())
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .transition(transition)
+            case .connected:
+                Label("Connected", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .transition(transition)
+            case .unavailable:
+                Link(destination: URL(string: "tailscale://")!) {
+                    Label("Server unavailable · Open Tailscale", systemImage: "wifi.exclamationmark")
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.orange.opacity(0.88), in: Capsule())
+                }
+                .buttonStyle(CloudBoxPressStyle(size: .control, edgeRadius: 999))
+                .transition(transition)
+            case .idle, .none:
+                EmptyView()
             }
+        }
+        .task(id: status) { await follow(status) }
+    }
+
+    private var transition: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -8))
+    }
+
+    @MainActor
+    private func follow(_ status: ForegroundReconnectCoordinator.Status) async {
+        switch status {
+        case .idle:
+            show(nil)
+        case .reconnecting:
+            if shown == nil {
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            show(.reconnecting)
+        case .connected:
+            // Only confirm a problem the user actually saw.
+            guard shown != nil else { return }
+            show(.connected)
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled else { return }
+            show(nil)
+        case .unavailable:
+            show(.unavailable)
+        }
+    }
+
+    private func show(_ next: ForegroundReconnectCoordinator.Status?) {
+        withAnimation(next == nil ? CloudBoxMotion.leave : CloudBoxMotion.arrive) {
+            shown = next
         }
     }
 }
@@ -230,6 +285,7 @@ private struct CloudBoxTabBar: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var chipNamespace
+    @State private var haptic = UISelectionFeedbackGenerator()
 
     // Tokens mirrored from the Home redesign so shell + content read as one.
     private let surfaceRaised = Color(red: 0.055, green: 0.095, blue: 0.175)
@@ -244,6 +300,12 @@ private struct CloudBoxTabBar: View {
                 tabButton(tab)
             }
         }
+        // Scoped to the bar, so shortcuts that switch tabs slide the chip too
+        // and the incoming screen is never dragged into the animation.
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 1),
+            value: selection
+        )
         .padding(6)
         .background {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -266,8 +328,13 @@ private struct CloudBoxTabBar: View {
             select(tab)
         } label: {
             VStack(spacing: 3) {
-                Image(systemName: isSelected ? tab.selectedIcon : tab.icon)
-                    .font(.system(size: 18, weight: .semibold))
+                ZStack {
+                    Image(systemName: tab.icon)
+                        .opacity(isSelected ? 0 : 1)
+                    Image(systemName: tab.selectedIcon)
+                        .opacity(isSelected ? 1 : 0)
+                }
+                .font(.system(size: 18, weight: .semibold))
 
                 Text(tab.title)
                     .font(.system(size: 9.5, weight: isSelected ? .bold : .medium))
@@ -289,34 +356,20 @@ private struct CloudBoxTabBar: View {
             }
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(TabPressStyle())
+        .buttonStyle(CloudBoxPressStyle(size: .compact, onPress: { haptic.prepare() }))
+        .accessibilityShowsLargeContentViewer {
+            Label(tab.title, systemImage: tab.selectedIcon)
+        }
         .accessibilityLabel(tab.title)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 
-    /// Switch tabs with a light selection haptic and a short spring that
-    /// slides the chip. Reduce Motion drops the animation, never the switch.
+    /// Switch tabs with a light selection haptic. The bar animates its own chip
+    /// and icons; Reduce Motion drops the animation, never the switch.
     private func select(_ tab: RootTabView.Tab) {
         guard tab != selection else { return }
-        UISelectionFeedbackGenerator().selectionChanged()
-        if reduceMotion {
-            selection = tab
-        } else {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                selection = tab
-            }
-        }
-    }
-}
-
-/// Press feedback for tab items: a slight settle, consistent with the press
-/// styles used across CloudBox screens.
-private struct TabPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        haptic.selectionChanged()
+        selection = tab
     }
 }
 
@@ -355,7 +408,7 @@ private struct MoreView: View {
                                     tint: .orange
                                 )
                             }
-                            .buttonStyle(MorePressStyle())
+                            .buttonStyle(CloudBoxPressStyle(edgeRadius: 22))
 
                             NavigationLink {
                                 FilesView()
@@ -367,7 +420,7 @@ private struct MoreView: View {
                                     tint: .blue
                                 )
                             }
-                            .buttonStyle(MorePressStyle())
+                            .buttonStyle(CloudBoxPressStyle(edgeRadius: 22))
 
                             NavigationLink {
                                 TrendsView()
@@ -379,7 +432,7 @@ private struct MoreView: View {
                                     tint: .mint
                                 )
                             }
-                            .buttonStyle(MorePressStyle())
+                            .buttonStyle(CloudBoxPressStyle(edgeRadius: 22))
 
                             NavigationLink {
                                 MarkdownConverterView()
@@ -391,7 +444,7 @@ private struct MoreView: View {
                                     tint: .cyan
                                 )
                             }
-                            .buttonStyle(MorePressStyle())
+                            .buttonStyle(CloudBoxPressStyle(edgeRadius: 22))
 
                             NavigationLink {
                                 SettingsView()
@@ -403,7 +456,7 @@ private struct MoreView: View {
                                     tint: .gray
                                 )
                             }
-                            .buttonStyle(MorePressStyle())
+                            .buttonStyle(CloudBoxPressStyle(edgeRadius: 22))
                         }
                     }
                 }
@@ -587,18 +640,10 @@ private struct MoreView: View {
         Image(systemName: "chevron.right")
             .font(.system(size: 15, weight: .bold))
             .foregroundStyle(muted)
+            .cloudBoxPressNudge()
             .frame(width: 34, height: 34)
             .background(elevatedPanel.opacity(0.60), in: Circle())
             .accessibilityHidden(true)
-    }
-}
-
-private struct MorePressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .opacity(configuration.isPressed ? 0.92 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

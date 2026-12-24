@@ -178,7 +178,7 @@ struct VideosView: View {
                         NavigationLink(value: folder) {
                             folderRow(folder)
                         }
-                        .buttonStyle(CloudBoxPressStyle())
+                        .buttonStyle(CloudBoxPressStyle(edgeRadius: 18))
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(folder.name)
                         .accessibilityValue(folder.videoCountLabel)
@@ -188,7 +188,7 @@ struct VideosView: View {
                         NavigationLink(value: video) {
                             videoCard(video, progress: progressByPath[video.path])
                         }
-                        .buttonStyle(CloudBoxPressStyle())
+                        .buttonStyle(CloudBoxPressStyle(edgeRadius: 18))
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(
                             VideoRowAccessibility.label(
@@ -350,6 +350,7 @@ struct VideosView: View {
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(muted)
+                .cloudBoxPressNudge()
                 .accessibilityHidden(true)
         }
         .padding(14)
@@ -426,6 +427,7 @@ struct VideosView: View {
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(muted)
+                .cloudBoxPressNudge()
                 .accessibilityHidden(true)
         }
         .padding(14)
@@ -726,7 +728,7 @@ struct FolderVideosView: View {
                         NavigationLink(value: video) {
                             row(video, progress: refreshedProgressByPath[video.path])
                         }
-                        .buttonStyle(CloudBoxPressStyle())
+                        .buttonStyle(CloudBoxPressStyle(edgeRadius: 16))
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(
                             VideoRowAccessibility.label(
@@ -925,6 +927,7 @@ struct FolderVideosView: View {
 private struct FolderVideoRow: View {
     let video: CompletedFile
     let progress: VideoProgress?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let muted = Color(red: 0.56, green: 0.64, blue: 0.78)
     private let elevatedPanel = Color(red: 0.055, green: 0.095, blue: 0.175)
     private let premiumBlue = Color(red: 0.30, green: 0.59, blue: 1.0)
@@ -961,6 +964,8 @@ private struct FolderVideoRow: View {
                     statusLabel
                         .accessibilityHidden(true)
                 }
+                // Glides to the new position after watching; same thresholds.
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.5), value: watchedPercent)
             }
             .layoutPriority(1)
         }
@@ -989,7 +994,7 @@ private struct FolderVideoRow: View {
     @ViewBuilder
     private var thumbnailImage: some View {
         if let url = video.thumbnailImageURL {
-            AsyncImage(url: url) { phase in
+            AsyncImage(url: url, transaction: Transaction(animation: CloudBoxMotion.arrive)) { phase in
                 switch phase {
                 case .success(let image):
                     image
@@ -1051,8 +1056,9 @@ private struct FolderVideoRow: View {
                     .fill(Color.white.opacity(0.14))
                 Capsule()
                     .fill(progressColor)
-                    .frame(width: geo.size.width * CGFloat(watchedPercent / 100))
+                    .offset(x: -geo.size.width * CGFloat(1 - watchedPercent / 100))
             }
+            .clipShape(Capsule())
         }
         .frame(height: 5)
     }
@@ -1061,7 +1067,9 @@ private struct FolderVideoRow: View {
         HStack(spacing: 6) {
             Image(systemName: statusIcon)
                 .font(.system(size: 13, weight: .bold))
+                .contentTransition(.opacity)
             Text(statusText)
+                .contentTransition(.opacity)
                 .font(.caption.weight(.semibold))
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
@@ -1192,15 +1200,6 @@ private struct VideoRow: View {
             .padding(.vertical, 3)
             .background(.green.opacity(0.12), in: Capsule())
             .lineLimit(1)
-    }
-}
-
-private struct CloudBoxPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .opacity(configuration.isPressed ? 0.92 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
