@@ -24,23 +24,11 @@ struct RootTabView: View {
             }
         }
 
-        /// Outline icon for the resting state…
-        var icon: String {
-            switch self {
-            case .home: return "house"
-            case .downloader: return "arrow.down.circle"
-            case .videos: return "play.rectangle"
-            case .network: return "antenna.radiowaves.left.and.right"
-            case .more: return "ellipsis.circle"
-            }
-        }
-
-        /// …and its filled counterpart for the selected state. The antenna
-        /// symbol has no fill variant, so it stays the same.
-        var selectedIcon: String {
+        /// Shown by the large content viewer, which only takes symbols.
+        var largeContentIcon: String {
             switch self {
             case .home: return "house.fill"
-            case .downloader: return "arrow.down.circle.fill"
+            case .downloader: return "arrow.down.to.line"
             case .videos: return "play.rectangle.fill"
             case .network: return "antenna.radiowaves.left.and.right"
             case .more: return "ellipsis.circle.fill"
@@ -55,14 +43,21 @@ struct RootTabView: View {
     @State private var homeRefreshToken = 0
     @State private var videosRefreshToken = 0
     @State private var networkRefreshToken = 0
+    /// Home's colour, taken from the film on it. The tab bar shares it.
+    @State private var homeTone = HomeView.rememberedTone
+    @State private var homeFolderIsOpen = false
+    @State private var videosFolderIsOpen = false
 
     var body: some View {
         TabView(selection: $selection) {
             HomeView(
                 selectedTab: $selection,
                 reconnectCycle: reconnectCoordinator.cycle,
-                reconnectRefreshToken: homeRefreshToken
+                reconnectRefreshToken: homeRefreshToken,
+                roomTone: $homeTone
             )
+                .environment(\.cloudBoxFolderIsOpen, $homeFolderIsOpen)
+                .tint(homeFolderIsOpen ? Color.cloudBoxIce : Color.cloudBoxTint)
                 .tag(Tab.home)
                 .toolbar(.hidden, for: .tabBar)
 
@@ -74,6 +69,8 @@ struct RootTabView: View {
                 reconnectCycle: reconnectCoordinator.cycle,
                 reconnectRefreshToken: videosRefreshToken
             )
+                .environment(\.cloudBoxFolderIsOpen, $videosFolderIsOpen)
+                .tint(videosFolderIsOpen ? Color.cloudBoxIce : Color.cloudBoxTint)
                 .tag(Tab.videos)
                 .toolbar(.hidden, for: .tabBar)
 
@@ -93,13 +90,13 @@ struct RootTabView: View {
         // above it — nothing hides behind the bar, and the bar itself sits
         // clear of the home indicator.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            CloudBoxTabBar(selection: $selection)
+            CloudBoxTabBar(selection: $selection, ground: tabBarGround)
         }
         .overlay(alignment: .top) {
             ReconnectPill(status: reconnectCoordinator.status)
                 .padding(.top, 8)
         }
-        .tint(Color(red: 0.42, green: 0.76, blue: 1.0))
+        .tint(Color.cloudBoxTint)
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 guard wasInactive else { return }
@@ -114,6 +111,14 @@ struct RootTabView: View {
             homeRefreshToken += 1
             videosRefreshToken += 1
             networkRefreshToken += 1
+        }
+    }
+
+    private var tabBarGround: CloudBoxTabBar.Ground {
+        switch selection {
+        case .home: return homeFolderIsOpen ? .folder : .room(homeTone)
+        case .videos: return videosFolderIsOpen ? .folder : .shell
+        case .downloader, .network, .more: return .shell
         }
     }
 }
@@ -276,49 +281,84 @@ final class ForegroundReconnectCoordinator: ObservableObject {
     }
 }
 
-/// CloudBox's custom navigation shell: a floating pill bar in the same visual
-/// language as the Home dashboard — flat raised navy, hairline stroke, one
-/// blue accent. The selected tab gets a tinted chip that slides between items;
-/// unselected tabs stay quiet but always keep icon + label for clarity.
+/// CloudBox's tab bar. It has no box: the page settles into a solid ground and
+/// the row stands on it, with one bright line over the chosen tab. The bar takes
+/// its colour from the screen above it, and is 74 points tall like the bar it
+/// replaces, so no screen has to move.
 private struct CloudBoxTabBar: View {
+    enum Ground: Equatable {
+        /// Home, lit by the film on it.
+        case room(FilmTone)
+        /// The folder view.
+        case folder
+        /// Every other screen: the app's own navy.
+        case shell
+
+        var color: Color {
+            switch self {
+            case .room(let tone): return tone.room
+            case .folder: return Color(okLightness: 0.175, chroma: 0.006, hue: 262)
+            case .shell: return Color(red: 0.008, green: 0.022, blue: 0.055)
+            }
+        }
+    }
+
     @Binding var selection: RootTabView.Tab
+    let ground: Ground
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var chipNamespace
     @State private var haptic = UISelectionFeedbackGenerator()
+    /// The mark's last move. `beat` grows by one each time, see `TabMark`.
+    @State private var from = 0
+    @State private var to = 0
+    @State private var beat = 0
 
-    // Tokens mirrored from the Home redesign so shell + content read as one.
-    private let surfaceRaised = Color(red: 0.055, green: 0.095, blue: 0.175)
-    private let hairline = Color.white.opacity(0.08)
-    private let mutedText = Color(red: 0.50, green: 0.58, blue: 0.72)
-    private let premiumBlue = Color(red: 0.30, green: 0.59, blue: 1.0)
-    private let selectedText = Color(red: 0.72, green: 0.88, blue: 1.0)
+    private let ink = Color(okLightness: 0.97, chroma: 0.008, hue: 80)
+
+    private var quietInk: Color {
+        selection == .home
+            ? Color(okLightness: 0.80, chroma: 0.016, hue: 75)
+            : Color(red: 0.62, green: 0.68, blue: 0.80)
+    }
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             ForEach(RootTabView.Tab.allCases) { tab in
                 tabButton(tab)
             }
         }
-        // Scoped to the bar, so shortcuts that switch tabs slide the chip too
-        // and the incoming screen is never dragged into the animation.
-        .animation(
-            reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 1),
-            value: selection
-        )
-        .padding(6)
-        .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(surfaceRaised.opacity(0.98))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(hairline, lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
-        }
-        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
         .padding(.top, 6)
         .padding(.bottom, 4)
+        .background(alignment: .top) {
+            TabMark(from: from, to: to, beat: beat, travel: CGFloat(beat), ink: ink)
+                .animation(reduceMotion ? nil : .linear(duration: 0.42), value: beat)
+        }
+        .padding(.horizontal, 12)
+        .background {
+            ground.color
+                .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+        }
+        .overlay(alignment: .top) {
+            LinearGradient(
+                colors: [ground.color.opacity(0), ground.color],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 12)
+            .offset(y: -12)
+            .ignoresSafeArea(.container, edges: .horizontal)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .animation(CloudBoxMotion.arrive, value: ground)
+        // Shortcuts on Home switch tabs too, so the mark follows the selection
+        // and not the tap.
+        .onChange(of: selection) { tab in
+            from = to
+            to = RootTabView.Tab.allCases.firstIndex(of: tab) ?? 0
+            beat += 1
+        }
     }
 
     private func tabButton(_ tab: RootTabView.Tab) -> some View {
@@ -327,49 +367,321 @@ private struct CloudBoxTabBar: View {
         return Button {
             select(tab)
         } label: {
-            VStack(spacing: 3) {
-                ZStack {
-                    Image(systemName: tab.icon)
-                        .opacity(isSelected ? 0 : 1)
-                    Image(systemName: tab.selectedIcon)
-                        .opacity(isSelected ? 1 : 0)
-                }
-                .font(.system(size: 18, weight: .semibold))
+            VStack(spacing: 4) {
+                TabGlyphView(glyph: .of(tab), isSelected: isSelected)
+                    .frame(width: 27, height: 27)
 
                 Text(tab.title)
-                    .font(.system(size: 9.5, weight: isSelected ? .bold : .medium))
+                    .font(.system(size: 11, weight: isSelected ? .bold : .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(isSelected ? selectedText : mutedText)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(premiumBlue.opacity(0.16))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(premiumBlue.opacity(0.28), lineWidth: 1)
-                        }
-                        .matchedGeometryEffect(id: "selectedChip", in: chipNamespace)
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .foregroundStyle(isSelected ? ink : quietInk)
+            .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(CloudBoxPressStyle(size: .compact, onPress: { haptic.prepare() }))
+        .buttonStyle(TabPressStyle { haptic.prepare() })
         .accessibilityShowsLargeContentViewer {
-            Label(tab.title, systemImage: tab.selectedIcon)
+            Label(tab.title, systemImage: tab.largeContentIcon)
         }
         .accessibilityLabel(tab.title)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 
-    /// Switch tabs with a light selection haptic. The bar animates its own chip
-    /// and icons; Reduce Motion drops the animation, never the switch.
+    /// Switch tabs with a light selection haptic. Reduce Motion drops the
+    /// animation, never the switch.
     private func select(_ tab: RootTabView.Tab) {
         guard tab != selection else { return }
         haptic.selectionChanged()
         selection = tab
+    }
+}
+
+/// Only the glyph sinks under a touch; `TabGlyphView` draws that.
+private struct TabPressStyle: ButtonStyle {
+    let onPress: () -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .environment(\.cloudBoxIsPressed, configuration.isPressed)
+            .onChange(of: configuration.isPressed) { pressed in
+                if pressed { onPress() }
+            }
+    }
+}
+
+/// The line over the chosen tab and the light under it. On a change the line
+/// reaches until it spans both tabs, then lets go of the old one, while the light
+/// keeps to its middle. `travel` runs linearly up to `beat`; at `beat` it rests.
+private struct TabMark: View, Animatable {
+    let from: Int
+    let to: Int
+    let beat: Int
+    var travel: CGFloat
+    let ink: Color
+
+    var animatableData: CGFloat {
+        get { travel }
+        set { travel = newValue }
+    }
+
+    private static let width: CGFloat = 28
+    private static let reach = TimingCurve(0.4, 0, 0.7, 0.6)
+    private static let settle = TimingCurve(0.2, 0.6, 0.2, 1)
+
+    var body: some View {
+        GeometryReader { geo in
+            let slot = geo.size.width / CGFloat(RootTabView.Tab.allCases.count)
+            let phase = min(max(1 - (CGFloat(beat) - travel), 0), 1)
+            let reach = Self.reach.value(at: min(phase / 0.4, 1))
+            let settle = Self.settle.value(at: max((phase - 0.4) / 0.6, 0))
+            let start = (CGFloat(from) + 0.5) * slot
+            let end = (CGFloat(to) + 0.5) * slot
+            // One end leaves first, the other follows.
+            let first = start + (end - start) * reach
+            let second = start + (end - start) * settle
+            let middle = (first + second) / 2
+
+            ZStack {
+                EllipticalGradient(
+                    colors: [ink.opacity(0.22), ink.opacity(0)],
+                    center: .top,
+                    startRadiusFraction: 0,
+                    endRadiusFraction: 0.5
+                )
+                // The light is 52 points deep: half the frame, like its width.
+                .frame(width: slot * 0.64, height: 104)
+                .position(x: middle, y: 52)
+
+                BottomRoundedBar()
+                    .fill(ink)
+                    .frame(width: Self.width + abs(first - second), height: 3)
+                    .position(x: middle, y: 1.5)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Square where it meets the top edge, round below.
+private struct BottomRoundedBar: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(
+            UIBezierPath(
+                roundedRect: rect,
+                byRoundingCorners: [.bottomLeft, .bottomRight],
+                cornerRadii: CGSize(width: 3, height: 3)
+            ).cgPath
+        )
+    }
+}
+
+/// A CSS-style cubic timing curve, evaluated by hand because the two halves of
+/// one movement use different curves. (`UnitCurve` needs iOS 17.)
+private struct TimingCurve {
+    let x1, y1, x2, y2: CGFloat
+
+    init(_ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat) {
+        (self.x1, self.y1, self.x2, self.y2) = (x1, y1, x2, y2)
+    }
+
+    func value(at x: CGFloat) -> CGFloat {
+        guard x > 0 else { return 0 }
+        guard x < 1 else { return 1 }
+        func bezier(_ t: CGFloat, _ a: CGFloat, _ b: CGFloat) -> CGFloat {
+            let u = 1 - t
+            return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t
+        }
+        // x grows with t, so halving finds it.
+        var low: CGFloat = 0
+        var high: CGFloat = 1
+        for _ in 0..<16 {
+            let t = (low + high) / 2
+            if bezier(t, x1, x2) < x { low = t } else { high = t }
+        }
+        return bezier((low + high) / 2, y1, y2)
+    }
+}
+
+/// One drawn family on a 24-point grid: open when quiet, solid when chosen.
+private struct TabGlyph {
+    struct Part {
+        let path: Path
+        let isFilled: Bool
+        let lineWidth: CGFloat
+        /// The part that moves once when its tab is chosen.
+        let moves: Bool
+
+        init(_ data: String, isFilled: Bool = false, lineWidth: CGFloat = 1.65, moves: Bool = false) {
+            path = Self.path(from: data)
+            self.isFilled = isFilled
+            self.lineWidth = lineWidth
+            self.moves = moves
+        }
+
+        /// Reads absolute M, L, C and Z commands separated by spaces.
+        private static func path(from data: String) -> Path {
+            var path = Path()
+            var tokens = data.split(separator: " ")[...]
+            func point() -> CGPoint {
+                let x = Double(tokens.popFirst() ?? "0") ?? 0
+                let y = Double(tokens.popFirst() ?? "0") ?? 0
+                return CGPoint(x: x, y: y)
+            }
+            while let command = tokens.popFirst() {
+                switch command {
+                case "M": path.move(to: point())
+                case "L": path.addLine(to: point())
+                case "C":
+                    let control1 = point()
+                    let control2 = point()
+                    path.addCurve(to: point(), control1: control1, control2: control2)
+                default: path.closeSubpath()
+                }
+            }
+            return path
+        }
+    }
+
+    /// Where the moving part starts from, on the 24-point grid.
+    struct Arrival {
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var scale: CGFloat = 1
+    }
+
+    let quiet: [Part]
+    let chosen: [Part]
+    let arrival: Arrival
+
+    private static let all = Dictionary(
+        uniqueKeysWithValues: RootTabView.Tab.allCases.map { ($0, drawing(for: $0)) }
+    )
+
+    static func of(_ tab: RootTabView.Tab) -> TabGlyph {
+        all[tab] ?? drawing(for: tab)
+    }
+
+    private static func drawing(for tab: RootTabView.Tab) -> TabGlyph {
+        switch tab {
+        case .home: return TabGlyph(
+            quiet: [
+                TabGlyph.Part("M 4 10.7 L 12 4.2 L 20 10.7 L 20 18.5 C 20 19.33 19.33 20 18.5 20 L 5.5 20 C 4.67 20 4 19.33 4 18.5 Z"),
+                TabGlyph.Part("M 9.7 20 L 9.7 14.9 C 9.7 14.35 10.15 13.9 10.7 13.9 L 13.3 13.9 C 13.85 13.9 14.3 14.35 14.3 14.9 L 14.3 20")
+            ],
+            chosen: [
+                TabGlyph.Part("M 12.6 3.3 C 12.23 2.98 11.67 2.98 11.3 3.3 L 3.6 9.6 C 3.23 9.89 3.01 10.33 3 10.8 L 3 18.5 C 3 19.88 4.12 21 5.5 21 L 8.8 21 L 8.8 15.1 C 8.8 14.16 9.56 13.4 10.5 13.4 L 13.5 13.4 C 14.44 13.4 15.2 14.16 15.2 15.1 L 15.2 21 L 18.5 21 C 19.88 21 21 19.88 21 18.5 L 21 10.8 C 20.99 10.33 20.77 9.89 20.4 9.6 Z", isFilled: true, moves: true)
+            ],
+            arrival: TabGlyph.Arrival(y: 2)
+        )
+        case .downloader: return TabGlyph(
+            quiet: [
+                TabGlyph.Part("M 12 4 L 12 14.3 M 7.6 10.2 L 12 14.6 L 16.4 10.2"),
+                TabGlyph.Part("M 4 15.2 L 4 18.1 C 4 19.15 4.85 20 5.9 20 L 18.1 20 C 19.15 20 20 19.15 20 18.1 L 20 15.2")
+            ],
+            chosen: [
+                TabGlyph.Part("M 10.4 3.8 C 10.4 3.36 10.76 3 11.2 3 L 12.8 3 C 13.24 3 13.6 3.36 13.6 3.8 L 13.6 9.2 L 16.3 9.2 C 16.6 9.21 16.88 9.39 17 9.66 C 17.13 9.94 17.09 10.26 16.9 10.5 L 12.6 15.1 C 12.45 15.27 12.23 15.37 12 15.37 C 11.77 15.37 11.55 15.27 11.4 15.1 L 7.1 10.5 C 6.91 10.26 6.87 9.94 7 9.66 C 7.12 9.39 7.4 9.21 7.7 9.2 L 10.4 9.2 Z", isFilled: true, moves: true),
+                TabGlyph.Part("M 3 15.3 C 3 14.69 3.49 14.2 4.1 14.2 C 4.71 14.2 5.2 14.69 5.2 15.3 L 5.2 17.8 C 5.2 18.4 5.6 18.8 6.2 18.8 L 17.8 18.8 C 18.4 18.8 18.8 18.4 18.8 17.8 L 18.8 15.3 C 18.8 14.69 19.29 14.2 19.9 14.2 C 20.51 14.2 21 14.69 21 15.3 L 21 18 C 21 19.66 19.66 21 18 21 L 6 21 C 4.34 21 3 19.66 3 18 Z", isFilled: true)
+            ],
+            arrival: TabGlyph.Arrival(y: -5)
+        )
+        case .videos: return TabGlyph(
+            quiet: [
+                TabGlyph.Part("M 6.5 5 L 17.5 5 C 19.16 5 20.5 6.34 20.5 8 L 20.5 16 C 20.5 17.66 19.16 19 17.5 19 L 6.5 19 C 4.84 19 3.5 17.66 3.5 16 L 3.5 8 C 3.5 6.34 4.84 5 6.5 5 Z"),
+                TabGlyph.Part("M 10 8.7 L 10 15.3 L 15.4 12 Z")
+            ],
+            chosen: [
+                TabGlyph.Part("M 6.5 4 C 4.57 4 3 5.57 3 7.5 L 3 16.5 C 3 18.43 4.57 20 6.5 20 L 17.5 20 C 19.43 20 21 18.43 21 16.5 L 21 7.5 C 21 5.57 19.43 4 17.5 4 Z M 9.5 8.7 L 9.5 15.3 C 9.5 16 10.3 16.4 10.9 16.1 L 16.2 12.8 C 16.8 12.4 16.8 11.6 16.2 11.2 L 10.9 7.9 C 10.3 7.6 9.5 8 9.5 8.7 Z", isFilled: true, moves: true)
+            ],
+            arrival: TabGlyph.Arrival(x: -3)
+        )
+        case .network: return TabGlyph(
+            quiet: [
+                TabGlyph.Part("M 10.3 12 C 10.3 11.06 11.06 10.3 12 10.3 C 12.94 10.3 13.7 11.06 13.7 12 C 13.7 12.94 12.94 13.7 12 13.7 C 11.06 13.7 10.3 12.94 10.3 12 Z", isFilled: true),
+                TabGlyph.Part("M 8.75 8.75 C 6.96 10.55 6.96 13.45 8.75 15.25 M 15.25 8.75 C 17.04 10.55 17.04 13.45 15.25 15.25 M 6.2 6.2 C 4.66 7.74 3.8 9.82 3.8 12 C 3.8 14.18 4.66 16.26 6.2 17.8 M 17.8 6.2 C 19.34 7.74 20.2 9.82 20.2 12 C 20.2 14.18 19.34 16.26 17.8 17.8")
+            ],
+            chosen: [
+                TabGlyph.Part("M 9.4 12 C 9.4 10.56 10.56 9.4 12 9.4 C 13.44 9.4 14.6 10.56 14.6 12 C 14.6 13.44 13.44 14.6 12 14.6 C 10.56 14.6 9.4 13.44 9.4 12 Z", isFilled: true),
+                TabGlyph.Part("M 8.4 8.4 C 6.42 10.39 6.42 13.61 8.4 15.6 M 15.6 8.4 C 17.58 10.39 17.58 13.61 15.6 15.6 M 5.9 5.9 C 4.28 7.51 3.36 9.71 3.36 12 C 3.36 14.29 4.28 16.49 5.9 18.1 M 18.1 5.9 C 19.72 7.51 20.64 9.71 20.64 12 C 20.64 14.29 19.72 16.49 18.1 18.1", lineWidth: 2.3, moves: true)
+            ],
+            arrival: TabGlyph.Arrival(scale: 0.72)
+        )
+        case .more: return TabGlyph(
+            quiet: [
+                TabGlyph.Part("M 3.5 12 C 3.5 7.31 7.31 3.5 12 3.5 C 16.69 3.5 20.5 7.31 20.5 12 C 20.5 16.69 16.69 20.5 12 20.5 C 7.31 20.5 3.5 16.69 3.5 12 Z"),
+                TabGlyph.Part("M 6.9 12 C 6.9 11.34 7.44 10.8 8.1 10.8 C 8.76 10.8 9.3 11.34 9.3 12 C 9.3 12.66 8.76 13.2 8.1 13.2 C 7.44 13.2 6.9 12.66 6.9 12 Z", isFilled: true),
+                TabGlyph.Part("M 10.8 12 C 10.8 11.34 11.34 10.8 12 10.8 C 12.66 10.8 13.2 11.34 13.2 12 C 13.2 12.66 12.66 13.2 12 13.2 C 11.34 13.2 10.8 12.66 10.8 12 Z", isFilled: true),
+                TabGlyph.Part("M 14.7 12 C 14.7 11.34 15.24 10.8 15.9 10.8 C 16.56 10.8 17.1 11.34 17.1 12 C 17.1 12.66 16.56 13.2 15.9 13.2 C 15.24 13.2 14.7 12.66 14.7 12 Z", isFilled: true)
+            ],
+            chosen: [
+                TabGlyph.Part("M 12 2.7 C 6.86 2.7 2.7 6.86 2.7 12 C 2.7 17.14 6.86 21.3 12 21.3 C 17.14 21.3 21.3 17.14 21.3 12 C 21.3 6.86 17.14 2.7 12 2.7 Z M 7.9 10.5 C 8.73 10.5 9.4 11.17 9.4 12 C 9.4 12.83 8.73 13.5 7.9 13.5 C 7.07 13.5 6.4 12.83 6.4 12 C 6.4 11.17 7.07 10.5 7.9 10.5 Z M 12 10.5 C 12.83 10.5 13.5 11.17 13.5 12 C 13.5 12.83 12.83 13.5 12 13.5 C 11.17 13.5 10.5 12.83 10.5 12 C 10.5 11.17 11.17 10.5 12 10.5 Z M 16.1 10.5 C 16.93 10.5 17.6 11.17 17.6 12 C 17.6 12.83 16.93 13.5 16.1 13.5 C 15.27 13.5 14.6 12.83 14.6 12 C 14.6 11.17 15.27 10.5 16.1 10.5 Z", isFilled: true, moves: true)
+            ],
+            arrival: TabGlyph.Arrival(scale: 0.8)
+        )
+        }
+    }
+}
+
+private struct TabGlyphView: View {
+    let glyph: TabGlyph
+    let isSelected: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cloudBoxIsPressed) private var isPressed
+
+    var body: some View {
+        ZStack {
+            layer(glyph.quiet)
+                .opacity(isSelected ? 0 : 1)
+            layer(glyph.chosen)
+                .opacity(isSelected ? 1 : 0)
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isSelected)
+        .scaleEffect(isPressed && !reduceMotion ? 0.88 : 1)
+        .animation(isPressed ? CloudBoxMotion.press : CloudBoxMotion.release, value: isPressed)
+        .accessibilityHidden(true)
+    }
+
+    private func layer(_ parts: [TabGlyph.Part]) -> some View {
+        GeometryReader { geo in
+            let unit = geo.size.width / 24
+            ZStack {
+                ForEach(parts.indices, id: \.self) { index in
+                    let part = parts[index]
+                    let isAway = part.moves && !isSelected && !reduceMotion
+                    drawing(part, unit: unit)
+                        .scaleEffect(isAway ? glyph.arrival.scale : 1)
+                        .offset(
+                            x: isAway ? glyph.arrival.x * unit : 0,
+                            y: isAway ? glyph.arrival.y * unit : 0
+                        )
+                        .animation(part.moves ? movement : nil, value: isSelected)
+                }
+            }
+        }
+    }
+
+    /// Arrives when chosen. When left, it resets once it has faded out.
+    private var movement: Animation? {
+        guard !reduceMotion else { return nil }
+        return isSelected
+            ? .timingCurve(0.22, 1, 0.36, 1, duration: 0.42)
+            : .linear(duration: 0.01).delay(0.16)
+    }
+
+    @ViewBuilder
+    private func drawing(_ part: TabGlyph.Part, unit: CGFloat) -> some View {
+        let path = part.path.applying(CGAffineTransform(scaleX: unit, y: unit))
+        if part.isFilled {
+            path.fill(style: FillStyle(eoFill: true))
+        } else {
+            path.stroke(style: StrokeStyle(
+                lineWidth: part.lineWidth * unit,
+                lineCap: .round,
+                lineJoin: .round
+            ))
+        }
     }
 }
 

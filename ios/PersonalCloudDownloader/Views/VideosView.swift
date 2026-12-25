@@ -1,7 +1,8 @@
 import Foundation
 import SwiftUI
 
-private let watchedCompletionPercent = 90.0
+/// Shared with the Library on Home.
+let watchedCompletionPercent = 90.0
 
 private enum VideoRowAccessibility {
     static func label(title: String, progress: VideoProgress?) -> String {
@@ -99,6 +100,7 @@ struct VideosView: View {
                 // videos inside it.
                 .navigationDestination(for: CompletedFile.self) { video in
                     PlayerView(video: video, startsFullscreen: true)
+                        .tint(Color.cloudBoxTint)
                 }
                 .navigationDestination(for: VideoFolder.self) { folder in
                     FolderVideosView(folder: folder, progressByPath: progressByPath)
@@ -576,7 +578,8 @@ struct VideosView: View {
         }
     }
 
-    private static func mergeProgress(
+    /// Also used by the Library on Home, so both show the same progress.
+    nonisolated static func mergeProgress(
         backend: [String: VideoProgress],
         local: [String: VideoProgress]
     ) -> [String: VideoProgress] {
@@ -705,10 +708,8 @@ struct FolderVideosView: View {
     @State private var refreshedProgressByPath: [String: VideoProgress]
     @State private var folderRefreshGeneration = 0
     @State private var activeFolderRefreshID: UUID?
-    private let background = Color(red: 0.008, green: 0.022, blue: 0.055)
-    private let panel = Color(red: 0.035, green: 0.065, blue: 0.125)
-    private let muted = Color(red: 0.56, green: 0.64, blue: 0.78)
-    private let premiumBlue = Color(red: 0.30, green: 0.59, blue: 1.0)
+    @Environment(\.cloudBoxFolderIsOpen) private var folderIsOpen
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(folder: VideoFolder, progressByPath: [String: VideoProgress]) {
         self.folder = folder
@@ -720,19 +721,22 @@ struct FolderVideosView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 20) {
                 folderHeader
 
-                VStack(spacing: 0) {
+                VStack(spacing: 10) {
                     ForEach(visibleVideos) { video in
                         NavigationLink(value: video) {
-                            row(video, progress: refreshedProgressByPath[video.path])
+                            FolderVideoRow(video: video, progress: refreshedProgressByPath[video.path])
                         }
-                        .buttonStyle(CloudBoxPressStyle(edgeRadius: 16))
+                        .buttonStyle(CloudBoxPressStyle())
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(
                             VideoRowAccessibility.label(
-                                title: video.displayName,
+                                title: ReleaseName.spoken(
+                                    ReleaseName(video.displayName).title,
+                                    fullName: video.displayName
+                                ),
                                 progress: refreshedProgressByPath[video.path]
                             )
                         )
@@ -742,38 +746,30 @@ struct FolderVideosView: View {
                                 modifiedDate: video.modifiedDate
                             )
                         )
-
-                        if video.id != visibleVideos.last?.id {
-                            Divider()
-                                .overlay(Color.white.opacity(0.10))
-                                .padding(.leading, 128)
-                        }
                     }
-                }
-                .background(panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 18)
-            .padding(.bottom, 34)
+            .padding(.top, 8)
+            // Pushed screens do not inherit the tab bar's inset, so the last
+            // row clears the bar here.
+            .padding(.bottom, 112)
         }
-        .background(folderBackground)
+        .background(BoxedSet.paper.ignoresSafeArea())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(BoxedSet.paper, for: .navigationBar)
         .onAppear {
+            folderIsOpen?.wrappedValue = true
             if refreshedProgressByPath.isEmpty, !initialProgressByPath.isEmpty {
                 refreshedProgressByPath = initialProgressByPath
             }
             startFolderRefresh()
         }
-    }
-
-    private func row(_ video: CompletedFile, progress: VideoProgress?) -> some View {
-        FolderVideoRow(video: video, progress: progress)
+        .onDisappear {
+            folderIsOpen?.wrappedValue = false
+        }
     }
 
     @MainActor
@@ -874,52 +870,141 @@ struct FolderVideosView: View {
         return lhs.durationMs < rhs.durationMs
     }
 
+    /// The folder as a boxed set: the first film on the front, and one spine for
+    /// each film in its own colour.
     private var folderHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("FOLDER")
-                .font(.caption2.weight(.bold))
-                .tracking(1.6)
-                .foregroundStyle(premiumBlue)
+        let name = ReleaseName(folder.name)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
 
-            Text(folder.name)
-                .font(.system(.title2, design: .rounded, weight: .bold))
-                .foregroundStyle(.white)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
+        return layout {
+            BoxedSetCover(videos: Array(visibleVideos.prefix(BoxedSetCover.spineLimit)))
+                .accessibilityHidden(true)
 
-            HStack(spacing: 6) {
-                Image(systemName: "play.rectangle.fill")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(premiumBlue)
-                    .accessibilityHidden(true)
-                Text(visibleVideoCountLabel)
-                    .font(.system(.caption, design: .rounded, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.white.opacity(0.92))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name.title)
+                    .cloudBoxFont(28, .medium, leading: .tight)
+                    .tracking(-0.9)
+                    .foregroundStyle(BoxedSet.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(ReleaseName.spoken(name.title, fullName: folder.name))
+                    .accessibilityAddTraits(.isHeader)
+
+                HStack(spacing: 12) {
+                    if let year = name.year { Text(year) }
+                    Text(visibleVideoCountLabel)
+                }
+                .cloudBoxFont(15, .medium)
+                .monospacedDigit()
+                .foregroundStyle(BoxedSet.ink)
+                .padding(.top, 6)
+
+                if !name.details.isEmpty {
+                    Text(name.details)
+                        .cloudBoxFont(13)
+                        .foregroundStyle(BoxedSet.muted)
+                        .padding(.top, 2)
+                }
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
-            .background(panel, in: Capsule())
-            .overlay(Capsule().stroke(Color.white.opacity(0.08), lineWidth: 1))
-            .padding(.top, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.top, 4)
+        .padding(.bottom, 4)
     }
 
     private var visibleVideoCountLabel: String {
         visibleVideos.count == 1 ? "1 video" : "\(visibleVideos.count) videos"
     }
+}
 
-    private var folderBackground: some View {
+/// Colours of the folder view. Neutral on purpose: the only strong colour on
+/// this screen comes from the films, and ice light marks what is live.
+private enum BoxedSet {
+    static let paper = Color(okLightness: 0.20, chroma: 0.006, hue: 245)
+    static let panel = Color(okLightness: 0.27, chroma: 0.008, hue: 245)
+    /// A panel under a touch.
+    static let raised = Color(okLightness: 0.33, chroma: 0.01, hue: 245)
+    static let well = Color(okLightness: 0.16, chroma: 0.006, hue: 245)
+    static let groove = Color(okLightness: 0.13, chroma: 0.006, hue: 245)
+    static let lip = Color(okLightness: 0.47, chroma: 0.012, hue: 240)
+    static let ink = Color(okLightness: 0.965, chroma: 0.004, hue: 235)
+    static let muted = Color(okLightness: 0.76, chroma: 0.012, hue: 240)
+    static let ice = Color.cloudBoxIce
+    static let shade = Color(okLightness: 0.08, chroma: 0.006, hue: 245, opacity: 0.6)
+
+    /// One decode size for the whole screen, so the cover and the rows share it.
+    static let stillPixels = 480
+}
+
+private struct BoxedSetCover: View {
+    static let spineLimit = 7
+
+    let videos: [CompletedFile]
+    @State private var tones: [String: FilmTone] = [:]
+
+    var body: some View {
+        HStack(spacing: 1) {
+            FilmFront(video: videos.first)
+
+            HStack(spacing: 1) {
+                ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in
+                    let tone = tones[video.id] ?? .neutral
+                    Rectangle()
+                        .fill(index.isMultiple(of: 2) ? tone.spine : tone.darkSpine)
+                        .frame(width: 6)
+                }
+            }
+            .background(BoxedSet.well)
+        }
+        .frame(width: 148, height: 92)
+        .background(BoxedSet.groove)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .shadow(color: BoxedSet.shade, radius: 4, y: 3)
+        .task(id: videos.map(\.id)) {
+            // The rows below draw the same stills, so nothing is fetched twice.
+            for video in videos {
+                guard let url = video.thumbnailImageURL,
+                      let still = await FilmStills.shared.still(for: url, maxPixels: BoxedSet.stillPixels),
+                      !Task.isCancelled else { continue }
+                tones[video.id] = still.tone
+            }
+        }
+    }
+}
+
+/// A film's still, or a quiet placeholder until it arrives.
+private struct FilmFront: View {
+    let video: CompletedFile?
+    var onTone: ((FilmTone) -> Void)?
+    @State private var still: FilmStill?
+
+    var body: some View {
         ZStack {
-            background.ignoresSafeArea()
-            RadialGradient(
-                colors: [premiumBlue.opacity(0.12), .clear],
-                center: .init(x: 0.9, y: -0.05),
-                startRadius: 10,
-                endRadius: 380
-            )
-            .ignoresSafeArea()
+            BoxedSet.well
+            if let still {
+                FilmStillImage(still: still)
+                    .transition(.opacity)
+            } else {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(BoxedSet.muted.opacity(0.5))
+            }
+        }
+        .clipped()
+        .task(id: video?.thumbnailImageURL) {
+            guard let url = video?.thumbnailImageURL else {
+                still = nil
+                return
+            }
+            if let ready = FilmStills.shared.cached(url, maxPixels: BoxedSet.stillPixels) {
+                still = ready
+                onTone?(ready.tone)
+                return
+            }
+            guard let loaded = await FilmStills.shared.still(for: url, maxPixels: BoxedSet.stillPixels),
+                  !Task.isCancelled else { return }
+            withAnimation(CloudBoxMotion.arrive) { still = loaded }
+            onTone?(loaded.tone)
         }
     }
 }
@@ -928,9 +1013,9 @@ private struct FolderVideoRow: View {
     let video: CompletedFile
     let progress: VideoProgress?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let muted = Color(red: 0.56, green: 0.64, blue: 0.78)
-    private let elevatedPanel = Color(red: 0.055, green: 0.095, blue: 0.175)
-    private let premiumBlue = Color(red: 0.30, green: 0.59, blue: 1.0)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.cloudBoxIsPressed) private var isPressed
+    @State private var tone = FilmTone.neutral
 
     private var watchedPercent: Double {
         min(max(progress?.watchedPercent ?? 0, 0), 100)
@@ -945,148 +1030,119 @@ private struct FolderVideoRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 13) {
-            thumbnail
-                .accessibilityHidden(true)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
 
-            VStack(alignment: .leading, spacing: 10) {
-                Text(video.displayName)
-                    .font(.system(.headline, design: .rounded, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
+        layout {
+            front
+            facts
+        }
+        .padding(.vertical, 10)
+        .padding(.leading, 10)
+        .padding(.trailing, 14)
+        .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+        .background {
+            // A lit lip above and a groove below, one point each.
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(BoxedSet.groove)
+                .offset(y: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(BoxedSet.lip)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(isPressed ? BoxedSet.raised : BoxedSet.panel)
+                .padding(.top, 1)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(BoxedSet.ice.opacity(0.8), lineWidth: 1)
+                .opacity(isPressed ? 1 : 0)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
 
-                metadata
+    private var front: some View {
+        FilmFront(video: video) { tone = $0 }
+            .overlay(alignment: .leading) {
+                HStack(spacing: 0) {
+                    tone.spine.frame(width: 5)
+                    BoxedSet.groove.frame(width: 1)
+                }
+            }
+            .frame(width: 142, height: 84)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
 
+    private var facts: some View {
+        let name = ReleaseName(video.displayName)
+
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(name.title)
+                .cloudBoxFont(18, .semibold)
+                .tracking(-0.3)
+                .foregroundStyle(BoxedSet.ink)
+                .lineLimit(2)
+
+            // One line when it fits, otherwise the watch state drops below.
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    progressBar
-                        .accessibilityHidden(true)
-                    statusLabel
-                        .accessibilityHidden(true)
+                    numbers(name)
+                    status
                 }
-                // Glides to the new position after watching; same thresholds.
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.5), value: watchedPercent)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 12) { numbers(name) }
+                    status
+                }
             }
-            .layoutPriority(1)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 14)
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
+            .cloudBoxFont(15, .medium)
+            .monospacedDigit()
 
-    private var thumbnail: some View {
-        ZStack(alignment: .bottomTrailing) {
-            thumbnailImage
+            if isPartiallyWatched {
+                ProgressGauge(fraction: watchedPercent / 100)
+                    .frame(height: 9)
+                    .padding(.vertical, 3)
+                    // Glides to the new position after watching.
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.5), value: watchedPercent)
+            }
 
-            if let durationText {
-                Text(durationText)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                    .background(Color.black.opacity(0.70), in: Capsule())
-                    .padding(6)
+            if let date = video.modifiedDate {
+                Text(date.formatted(date: .abbreviated, time: .shortened))
+                    .cloudBoxFont(13)
+                    .foregroundStyle(BoxedSet.muted)
+            }
+
+            if !name.details.isEmpty {
+                Text(name.details)
+                    .cloudBoxFont(13)
+                    .foregroundStyle(BoxedSet.muted)
+                    .lineLimit(2)
             }
         }
-        .frame(width: 108, height: 70)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
-    private var thumbnailImage: some View {
-        if let url = video.thumbnailImageURL {
-            AsyncImage(url: url, transaction: Transaction(animation: CloudBoxMotion.arrive)) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .scaledToFill()
-                default:
-                    thumbnailPlaceholder
-                }
-            }
-            .frame(width: 108, height: 70)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
-            }
-        } else {
-            thumbnailPlaceholder
+    private func numbers(_ name: ReleaseName) -> some View {
+        if let number = name.episode ?? name.year {
+            Text(number).foregroundStyle(BoxedSet.ink)
+        }
+        if let durationText {
+            Text(durationText).foregroundStyle(BoxedSet.ink)
         }
     }
 
-    private var thumbnailPlaceholder: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(0.16),
-                        Color(red: 0.045, green: 0.055, blue: 0.07),
-                        Color.black
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .overlay {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.28))
+    private var status: some View {
+        HStack(spacing: 5) {
+            if isWatched {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(BoxedSet.ice)
             }
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
-            }
-    }
-
-    @ViewBuilder
-    private var metadata: some View {
-        if let date = video.modifiedDate {
-            Text(date.formatted(date: .abbreviated, time: .shortened))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(muted)
-                .lineLimit(2)
-        }
-    }
-
-    private var progressBar: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.white.opacity(0.14))
-                Capsule()
-                    .fill(progressColor)
-                    .offset(x: -geo.size.width * CGFloat(1 - watchedPercent / 100))
-            }
-            .clipShape(Capsule())
-        }
-        .frame(height: 5)
-    }
-
-    private var statusLabel: some View {
-        HStack(spacing: 6) {
-            Image(systemName: statusIcon)
-                .font(.system(size: 13, weight: .bold))
-                .contentTransition(.opacity)
             Text(statusText)
-                .contentTransition(.opacity)
-                .font(.caption.weight(.semibold))
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
+                .foregroundStyle(isPartiallyWatched ? BoxedSet.ice : BoxedSet.muted)
         }
-        .foregroundStyle(progressColor)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .frame(width: 108, alignment: .center)
-        .background(elevatedPanel.opacity(0.7), in: Capsule())
-        .overlay(Capsule().stroke(Color.white.opacity(0.08), lineWidth: 1))
-    }
-
-    private var statusIcon: String {
-        if isWatched {
-            return "checkmark.circle.fill"
-        }
-        return "clock"
+        .lineLimit(1)
     }
 
     private var statusText: String {
@@ -1097,16 +1153,6 @@ private struct FolderVideoRow: View {
             return "\(Int(watchedPercent.rounded()))% watched"
         }
         return "Not watched"
-    }
-
-    private var progressColor: Color {
-        if isWatched {
-            return .green
-        }
-        if isPartiallyWatched {
-            return premiumBlue
-        }
-        return Color(red: 0.56, green: 0.64, blue: 0.78)
     }
 
     private var durationText: String? {
@@ -1120,6 +1166,35 @@ private struct FolderVideoRow: View {
             return "\(hours):\(String(format: "%02d", minutes)):\(String(format: "%02d", seconds))"
         }
         return "\(minutes):\(String(format: "%02d", seconds))"
+    }
+}
+
+/// Watch progress as an engraved gauge: ticks two points wide, every six.
+private struct ProgressGauge: View {
+    let fraction: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                GaugeTicks().fill(BoxedSet.lip)
+                GaugeTicks().fill(BoxedSet.ice)
+                    .mask(alignment: .leading) {
+                        Rectangle().scaleEffect(x: min(max(fraction, 0), 1), anchor: .leading)
+                    }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct GaugeTicks: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        for x in stride(from: rect.minX, to: rect.maxX, by: 6) {
+            path.addRect(CGRect(x: x, y: rect.minY, width: min(2, rect.maxX - x), height: rect.height))
+        }
+        return path
     }
 }
 
