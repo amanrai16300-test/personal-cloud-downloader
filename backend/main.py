@@ -104,6 +104,13 @@ TMDB_REQUEST_TIMEOUT_SECONDS = 6
 TMDB_CACHE_TTL_SECONDS = 6 * 60 * 60
 TMDB_MAX_WORKERS = 3
 TMDB_MAX_PENDING_JOBS = 32
+# Releases whose filename title is not the TMDB title, keyed by media type,
+# normalized filename title and release year. Only the searched title changes:
+# the result must still match the TMDB title given here and the year.
+TMDB_TITLE_ALIASES = {
+    ("movie", "gdn", 2026): "G.D.N",
+    ("movie", "prahaar the ujjwal nikam story", 2026): "Prahaar: The Untold Story of Ujjwal Nikam",
+}
 # Module-level cache of TMDB lookups keyed by normalized title+year+media_type.
 # Stores hits AND no-match (None) results with a timestamp so a Home refresh
 # does not re-search TMDB; entries expire after TMDB_CACHE_TTL_SECONDS.
@@ -522,11 +529,16 @@ def tmdb_artwork_for(title: str, media_type: str, year: int | None) -> dict[str,
     None while an uncached lookup runs or for a cached no-match. The API key is
     never returned to the caller.
     """
+    title = TMDB_TITLE_ALIASES.get((media_type, normalize_tmdb_title(title), year), title)
     normalized = normalize_tmdb_title(title)
     if not normalized:
         return None
 
     cache_key = f"{media_type}:{year or ''}:{normalized}"
+    spelled_out = normalize_tmdb_title(title, " and ")
+    if spelled_out != normalized:
+        # "A & B" may match "A and B", so it never shares a result with "A B".
+        cache_key += f"|{spelled_out}"
     with _tmdb_jobs_lock:
         cached = _tmdb_cache.get(cache_key)
         if cached is not None and (time.monotonic() - cached[0]) < TMDB_CACHE_TTL_SECONDS:
@@ -570,10 +582,11 @@ def run_tmdb_artwork_job(
             _tmdb_jobs.discard(cache_key)
 
 
-def normalize_tmdb_title(title: str) -> str:
+def normalize_tmdb_title(title: str, ampersand: str = " ") -> str:
     """Lowercase, strip punctuation, and collapse whitespace for conservative
-    title matching (so "Sector 36" and "sector  36!" compare equal)."""
-    folded = unicodedata.normalize("NFKD", title or "")
+    title matching (so "Sector 36" and "sector  36!" compare equal). "&" is
+    punctuation too, unless `ampersand` says how to read it."""
+    folded = unicodedata.normalize("NFKD", title or "").replace("&", ampersand)
     stripped = re.sub(r"[^\w\s]", " ", folded.lower())
     return re.sub(r"\s+", " ", stripped).strip()
 
@@ -619,6 +632,10 @@ def search_tmdb_artwork_result(
         return False, None
 
     match = pick_tmdb_match(results, normalized, media_type, year)
+    if match is None and year is not None:
+        # "Minions and Monsters" is "Minions & Monsters" on TMDB.
+        spelled_out = normalize_tmdb_title(title, " and ")
+        match = pick_tmdb_match(results, spelled_out, media_type, year, " and ")
     if match is None:
         return True, None
 
@@ -636,24 +653,30 @@ def search_tmdb_artwork_result(
 
 
 def pick_tmdb_match(
-    results: list[Any], normalized: str, media_type: str, year: int | None
+    results: list[Any], normalized: str, media_type: str, year: int | None, ampersand: str = " "
 ) -> dict[str, Any] | None:
     """Conservatively choose a TMDB result: require a normalized-title match, and
     when a year is known require the result's release year to match. Rejects
     weak/conflicting candidates by returning None rather than guessing."""
     year_field = "first_air_date" if media_type == "tv" else "release_date"
     title_field = "name" if media_type == "tv" else "title"
+    # An aliased title, or one matched by reading "&" as "and", is trusted only
+    # with its year, so an undated result is out.
+    needs_date = ampersand != " " or any(
+        (media_type, year) == (kind, alias_year) and normalized == normalize_tmdb_title(canonical)
+        for (kind, _, alias_year), canonical in TMDB_TITLE_ALIASES.items()
+    )
 
     for raw in results:
         if not isinstance(raw, dict):
             continue
         candidate_title = raw.get(title_field) or raw.get("original_name") or raw.get("original_title") or ""
-        if normalize_tmdb_title(candidate_title) != normalized:
+        if normalize_tmdb_title(candidate_title, ampersand) != normalized:
             continue
         if year is not None:
             date_value = raw.get(year_field) or ""
             candidate_year = date_value[:4] if isinstance(date_value, str) and len(date_value) >= 4 else ""
-            if candidate_year and candidate_year != str(year):
+            if (candidate_year or needs_date) and candidate_year != str(year):
                 continue
         return raw
     return None
