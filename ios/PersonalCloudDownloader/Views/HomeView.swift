@@ -1617,13 +1617,21 @@ private enum HomeArtwork {
         officialPixels: Int,
         thumbnailPixels: Int
     ) async -> Result? {
-        if let url = request.official,
-           let still = await FilmStills.shared.still(for: url, maxPixels: officialPixels, fetch: officialData) {
-            return Result(still: still, isOfficial: true)
+        if let url = request.official, let result = await official(url, maxPixels: officialPixels) {
+            return result
         }
-        guard !Task.isCancelled, let url = request.thumbnail,
-              let still = await FilmStills.shared.still(for: url, maxPixels: thumbnailPixels) else { return nil }
-        return Result(still: still, isOfficial: false)
+        guard !Task.isCancelled, let url = request.thumbnail else { return nil }
+        return await thumbnail(url, maxPixels: thumbnailPixels)
+    }
+
+    static func official(_ url: URL, maxPixels: Int) async -> Result? {
+        await FilmStills.shared.still(for: url, maxPixels: maxPixels, fetch: officialData)
+            .map { Result(still: $0, isOfficial: true) }
+    }
+
+    static func thumbnail(_ url: URL, maxPixels: Int) async -> Result? {
+        await FilmStills.shared.still(for: url, maxPixels: maxPixels)
+            .map { Result(still: $0, isOfficial: false) }
     }
 
     /// Already decoded, so it can be drawn in the first frame.
@@ -1646,6 +1654,7 @@ private enum HomeArtwork {
         }
         var request = URLRequest(url: url)
         request.cachePolicy = .returnCacheDataElseLoad
+        request.timeoutInterval = 15
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode),
@@ -2038,7 +2047,7 @@ private struct LibraryTitle: Identifiable, Equatable {
         let parser = ISO8601DateFormatter()
         var dates: [String: Date] = [:]
         for file in files {
-            if let raw = file.modifiedAt { dates[file.id] = parser.date(from: raw) }
+            if let raw = file.modifiedAt { dates[file.id] = modified(raw, parser: parser) }
         }
         let itemByPath = Dictionary(items.map { (normalized($0.relativePath), $0) }) { first, _ in first }
 
@@ -2092,12 +2101,47 @@ private struct LibraryTitle: Identifiable, Equatable {
         }
 
         let grouped = VideoGrouping.group(files)
-        let entries = grouped.folders.map { $0.videos.count > 1 ? series($0) : film($0.videos[0]) }
-            + grouped.looseVideos.map(film)
+        let entries = grouped.folders.map { folder -> (LibraryTitle, Date) in
+            let kept = withoutGroupIntro(folder)
+            return kept.videos.count > 1 ? series(kept) : film(kept.videos[0])
+        } + grouped.looseVideos.map(film)
 
         return entries
             .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.id < $1.0.id }
             .map(\.0)
+    }
+
+    /// The server sends microseconds, which the formatter refuses, so they are
+    /// read apart and added back.
+    private static func modified(_ raw: String, parser: ISO8601DateFormatter) -> Date? {
+        guard let fraction = raw.range(of: "\\.\\d+", options: .regularExpression) else {
+            return parser.date(from: raw)
+        }
+        let whole = raw.replacingCharacters(in: fraction, with: "")
+        return parser.date(from: whole)?.addingTimeInterval(Double("0\(raw[fraction])") ?? 0)
+    }
+
+    /// Leaves out a release group's own intro clip. "<film> KINGDOM_RG" holds
+    /// "<film> KINGDOM.mkv" and "KINGDOM  RG.mkv". A clip goes only when it is
+    /// named "<group> RG", the folder ends in that same name, and the film the
+    /// folder is named after is the one other video in it. The folder must also be
+    /// a release name ("1080p WEB-DL"), so plain titles that end in RG are safe.
+    private static func withoutGroupIntro(_ folder: VideoFolder) -> VideoFolder {
+        guard folder.videos.count == 2, !ReleaseName(folder.name).details.isEmpty else { return folder }
+        func words(_ name: String) -> [Substring] {
+            name.split { $0 == "." || $0 == "_" || $0.isWhitespace }
+        }
+        func fileWords(_ video: CompletedFile) -> [Substring] {
+            words((video.displayName as NSString).deletingPathExtension)
+        }
+        let folderWords = words(folder.name)
+        let films = folder.videos.filter { fileWords($0) + ["RG"] == folderWords }
+        let intros = folder.videos.filter {
+            let name = fileWords($0)
+            return name.count == 2 && name.last == "RG" && folderWords.suffix(2).elementsEqual(name)
+        }
+        guard films.count == 1, intros.count == 1, films != intros else { return folder }
+        return VideoFolder(name: folder.name, videos: films)
     }
 
     private static func normalized(_ path: String) -> String {
@@ -2419,14 +2463,35 @@ private struct LibraryPoster: View {
             tone = .neutral
             return
         }
-        let result = await HomeArtwork.still(
-            for: request,
-            officialPixels: officialPixels,
-            thumbnailPixels: thumbnailPixels
-        )
+        // Both at once, so a poster that stalls never holds the thumbnail back.
+        let posterPixels = officialPixels
+        let stillPixels = thumbnailPixels
+        var hasPicture = false
+        await withTaskGroup(of: HomeArtwork.Result?.self) { group in
+            if let url = request.official {
+                group.addTask { await HomeArtwork.official(url, maxPixels: posterPixels) }
+            }
+            if let url = request.thumbnail {
+                group.addTask { await HomeArtwork.thumbnail(url, maxPixels: stillPixels) }
+            }
+            for await result in group {
+                guard !Task.isCancelled else { return }
+                guard let result else { continue }
+                hasPicture = true
+                show(result, for: request)
+                if result.isOfficial {
+                    group.cancelAll()
+                    return
+                }
+            }
+        }
         guard !Task.isCancelled else { return }
-        onArtwork(result == nil ? "loader-failure" : "loader-success")
-        guard let result else { return }
+        onArtwork(hasPicture ? "loader-success" : "loader-failure")
+    }
+
+    private func show(_ result: HomeArtwork.Result, for request: ArtworkRequest) {
+        // A thumbnail never takes the place of a poster that is already up.
+        if !result.isOfficial, request.official != nil, artwork?.isOfficial == true { return }
         loaded = result.isFinal(for: request) ? request : nil
         guard result.still !== artwork?.still else { return }
         withAnimation(CloudBoxMotion.arrive) {
