@@ -1,8 +1,10 @@
 # Personal Cloud Downloader iOS App Direction Lock
 
+> **Historical.** Written June 2026, before the app existed. Its principles still hold: private, legal files only, Videos is for watching only, and the web downloader stays. Its environment details and tab layout are out of date. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 Created: 2026-06-01  
 Project: Personal Cloud Downloader  
-Repo path on Windows: `C:\my space\Projects\cloud_download`  
+Repo path on Windows: `<LOCAL_REPO>`  
 Access model: Private through Tailscale only  
 Legal scope: Legal files only
 
@@ -55,16 +57,16 @@ AWS EC2 is stopped to reduce cost.
 
 ```text
 Oracle Tailscale IP:
-100.92.146.101
+<TAILSCALE_HOST>
 
 SSH user:
 ubuntu
 
 Windows repo path:
-C:\my space\Projects\cloud_download
+<LOCAL_REPO>
 
 Private SSH from PC:
-ssh -i "$env:USERPROFILE.ssh\oracle-personal-cloud-downloader-key" ubuntu@100.92.146.101
+ssh -i "<SSH_KEY_PATH>" <SSH_USER>@<TAILSCALE_HOST>
 ```
 
 ---
@@ -73,19 +75,19 @@ ssh -i "$env:USERPROFILE.ssh\oracle-personal-cloud-downloader-key" ubuntu@100.92
 
 ```text
 Current downloader web UI:
-http://100.92.146.101:8090/app/
+http://<TAILSCALE_HOST>:8090/app/
 
 Nginx file streaming:
-http://100.92.146.101:8090/files/
+http://<TAILSCALE_HOST>:8090/files/
 
 FastAPI backend:
-http://100.92.146.101:8000
+http://<TAILSCALE_HOST>:8000
 
 Backend health:
-http://100.92.146.101:8000/api/health
+http://<TAILSCALE_HOST>:8000/api/health
 
 qBittorrent Web UI:
-http://100.92.146.101:8080
+http://<TAILSCALE_HOST>:8080
 ```
 
 ---
@@ -106,12 +108,12 @@ Oracle deployed locations:
 
 ```text
 Backend:
-~/personal-cloud-downloader/backend/main.py
+<APP_DIR>/backend/main.py
 
 Frontend:
- /var/www/personal-cloud/app/index.html
- /var/www/personal-cloud/app/style.css
- /var/www/personal-cloud/app/app.js
+ <WEB_ROOT>/index.html
+ <WEB_ROOT>/style.css
+ <WEB_ROOT>/app.js
 
 Nginx config:
  /etc/nginx/sites-enabled/personal-cloud
@@ -156,7 +158,7 @@ Same Oracle server = shared backend/storage/streaming source
 The current web app must remain available at:
 
 ```text
-http://100.92.146.101:8090/app/
+http://<TAILSCALE_HOST>:8090/app/
 ```
 
 ---
@@ -241,7 +243,7 @@ The app plays from the final file URL.
 Correct video source:
 
 ```text
-http://100.92.146.101:8090/files/<filename>
+http://<TAILSCALE_HOST>:8090/files/<filename>
 ```
 
 Do not play from:

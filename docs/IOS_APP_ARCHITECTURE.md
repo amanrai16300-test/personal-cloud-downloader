@@ -1,5 +1,7 @@
 # Personal Cloud Downloader iOS App Architecture
 
+> **Historical.** The first iOS plan, June 2026. The app has since been built and differs in places. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 Created: 2026-06-01  
 Project: Personal Cloud Downloader
 
@@ -99,11 +101,11 @@ Example:
 
 ```swift
 enum AppConfig {
-    static let serverIP = "100.92.146.101"
-    static let backendBaseURL = URL(string: "http://100.92.146.101:8000")!
-    static let downloaderURL = URL(string: "http://100.92.146.101:8090/app/")!
-    static let filesURL = URL(string: "http://100.92.146.101:8090/files/")!
-    static let qBittorrentURL = URL(string: "http://100.92.146.101:8080")!
+    static let serverIP = "<TAILSCALE_HOST>"
+    static let backendBaseURL = URL(string: "http://<TAILSCALE_HOST>:8000")!
+    static let downloaderURL = URL(string: "http://<TAILSCALE_HOST>:8090/app/")!
+    static let filesURL = URL(string: "http://<TAILSCALE_HOST>:8090/files/")!
+    static let qBittorrentURL = URL(string: "http://<TAILSCALE_HOST>:8080")!
 }
 ```
 
@@ -283,7 +285,7 @@ Current app uses HTTP over private Tailscale IP.
 The iOS app may need ATS exception for:
 
 ```text
-100.92.146.101
+<TAILSCALE_HOST>
 ```
 
 Keep this private.

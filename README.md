@@ -1,43 +1,24 @@
-# Personal Cloud Downloader
+# CloudBox (Personal Cloud Downloader)
 
-Private personal cloud downloader for legal files only.
+A private downloader and media library for legal files only. It runs on one Oracle Cloud server and is reachable only through Tailscale.
 
-This project is an MVP skeleton for:
+**Continuing work on this project? Start with [CONTINUATION.md](CONTINUATION.md).**
 
-- FastAPI backend controlling qBittorrent Web API
-- Plain HTML/CSS/JS mobile-friendly frontend
-- Tailscale-only private access
-- Nginx-served completed files
-
-Do not expose qBittorrent, FastAPI, or file-serving ports publicly.
-
-## Project Layout
+## Layout
 
 ```text
 backend/   FastAPI backend and qBittorrent client
-frontend/  Simple browser UI
-docs/      Setup, security, usage, and progress notes
-scripts/   Server helper scripts
+frontend/  Web downloader (plain HTML, CSS, JavaScript)
+ios/       CloudBox iPhone app (SwiftUI, XcodeGen, CocoaPods)
+scripts/   Trends, backup and server helper scripts
+docs/      Project context, setup, security, usage and older plans
 ```
 
-## Start Locally
+## Documentation
 
-```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-uvicorn main:app --host 127.0.0.1 --port 8000
-```
+- [CONTINUATION.md](CONTINUATION.md): current checkpoint and how to continue
+- [AGENTS.md](AGENTS.md): rules for contributors and AI agents
+- [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md): architecture, features, API, design, deployment
+- [docs/SETUP.md](docs/SETUP.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/USAGE.md](docs/USAGE.md)
 
-Open `frontend/index.html` in a browser and set the API base URL to:
-
-```text
-http://127.0.0.1:8000
-```
-
-See `docs/SETUP.md`, `docs/SECURITY.md`, and `docs/USAGE.md`.
-
-Current practical small-storage setup path: `docs/AWS_EC2_FREE_TIER_SETUP.md`.
-The original Oracle plan remains in `docs/PERSONAL_CLOUD_DOWNLOADER_PLAN.md`.
+Never expose qBittorrent, FastAPI or the file server publicly.

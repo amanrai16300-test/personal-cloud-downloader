@@ -1,5 +1,7 @@
 # Personal iPhone Install Plan — Personal Cloud Downloader iOS App
 
+> **Historical.** The plan from before the first install, June 2026. Sideloadly was chosen and is in use; see PROJECT_CONTEXT, section A5. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 **Scope:** How to install this iOS app on your own iPhone for personal use, without owning a Mac.
 
 ---

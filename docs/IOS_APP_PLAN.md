@@ -1,5 +1,7 @@
 # Personal Cloud Downloader iOS App Plan
 
+> **Historical.** The first iOS plan, June 2026. The app has since been built and differs in places. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 Created: 2026-06-01  
 Project: Personal Cloud Downloader
 
@@ -87,7 +89,7 @@ Phase 1 implementation:
 
 ```text
 WKWebView loading:
-http://100.92.146.101:8090/app/
+http://<TAILSCALE_HOST>:8090/app/
 ```
 
 Downloader keeps:
@@ -174,7 +176,7 @@ Play completed videos from Oracle Nginx /files/ links.
 Correct playback source:
 
 ```text
-http://100.92.146.101:8090/files/<filename>
+http://<TAILSCALE_HOST>:8090/files/<filename>
 ```
 
 The player should not use:
@@ -225,7 +227,7 @@ Advanced torrent control.
 Use WKWebView:
 
 ```text
-http://100.92.146.101:8080
+http://<TAILSCALE_HOST>:8080
 ```
 
 Do not rebuild qBittorrent natively in Phase 1.
@@ -243,7 +245,7 @@ Raw file browser.
 Use WKWebView:
 
 ```text
-http://100.92.146.101:8090/files/
+http://<TAILSCALE_HOST>:8090/files/
 ```
 
 Files is not the same as Videos.

@@ -1,5 +1,7 @@
 # Personal Cloud Downloader iOS App Design System
 
+> **Historical.** The first design direction, June 2026. The approved design is in PROJECT_CONTEXT, section A6. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 Created: 2026-06-01  
 Project: Personal Cloud Downloader
 

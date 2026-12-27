@@ -1,5 +1,7 @@
 # Personal Cloud Downloader iOS App API Contract
 
+> **Historical.** The first iOS contract, June 2026. It covers only part of the API, and `/api/videos` was never built. The full endpoint list is in PROJECT_CONTEXT, section A4. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 Created: 2026-06-01  
 Project: Personal Cloud Downloader
 
@@ -17,13 +19,13 @@ The goal is to avoid breaking the existing downloader.
 
 ```text
 Backend:
-http://100.92.146.101:8000
+http://<TAILSCALE_HOST>:8000
 
 Nginx app/files:
-http://100.92.146.101:8090
+http://<TAILSCALE_HOST>:8090
 
 qBittorrent:
-http://100.92.146.101:8080
+http://<TAILSCALE_HOST>:8080
 ```
 
 ---
@@ -62,7 +64,7 @@ Connection error handling
 Expected use:
 
 ```text
-GET http://100.92.146.101:8000/api/health
+GET http://<TAILSCALE_HOST>:8000/api/health
 ```
 
 iOS behavior:
@@ -173,7 +175,7 @@ Recommended response:
   {
     "file_name": "Movie.Name.2026.mkv",
     "display_name": "Movie Name 2026",
-    "stream_url": "http://100.92.146.101:8090/files/Movie.Name.2026.mkv",
+    "stream_url": "http://<TAILSCALE_HOST>:8090/files/Movie.Name.2026.mkv",
     "size": 1480000000,
     "modified_at": "2026-06-01T21:30:00",
     "extension": ".mkv"
@@ -220,7 +222,7 @@ The Videos tab should not expose delete.
 Video playback should use:
 
 ```text
-http://100.92.146.101:8090/files/<filename>
+http://<TAILSCALE_HOST>:8090/files/<filename>
 ```
 
 The iOS player must use the final stream URL from Nginx.
@@ -311,7 +313,7 @@ Legal files only.
 
 ```text
 Phase 2 native Videos library was added.
-Videos tab fetches from http://100.92.146.101:8000/api/completed-files
+Videos tab fetches from http://<TAILSCALE_HOST>:8000/api/completed-files
 CompletedFile model matches real backend keys: name, path, url, modified_at.
 backend/main.py was read-only only to confirm JSON field names.
 backend/main.py was not modified.
@@ -336,7 +338,7 @@ PlayerView was added as the dedicated video player route.
 VideosView now navigates to PlayerView using NavigationLink / navigationDestination.
 CompletedFile now supports Hashable and streamURL resolution.
 backend/main.py was read-only only to confirm CompletedFile.url is generated as a stream link; not modified.
-Deployed CompletedFile.url is an absolute, percent-encoded Nginx /files/ URL: http://100.92.146.101:8090/files/...
+Deployed CompletedFile.url is an absolute, percent-encoded Nginx /files/ URL: http://<TAILSCALE_HOST>:8090/files/...
 The iOS player sources playback from CompletedFile.url (the Nginx /files/ stream link), not magnet, qBittorrent path, or local path.
 AVPlayer / AVKit playback was added for mp4, mov, m4v.
 MobileVLCKit dependency setup was added with CocoaPods: ios/Podfile, pod 'MobileVLCKit', '~> 3.6.0'.

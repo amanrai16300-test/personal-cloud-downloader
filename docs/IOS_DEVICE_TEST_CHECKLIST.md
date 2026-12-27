@@ -1,5 +1,7 @@
 # iPhone Runtime Verification Checklist — Personal Cloud Downloader
 
+> **Historical.** Test plan from the first iOS phases, June 2026. For checks confirmed since then and those still open, see PROJECT_CONTEXT, sections A7 and A8. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 **Scope:** Real iPhone runtime verification ONLY. CI compile/link success does NOT equal real device playback verified. This doc covers on-device behavior, not build correctness.
 
 **Build / launch:**
@@ -8,10 +10,10 @@
 - Backend, Oracle, Nginx, qBittorrent, and Tailscale must already be running and unchanged.
 
 **Live URLs (Tailscale-only):**
-- Backend API: `http://100.92.146.101:8000`
-- Nginx files/streaming: `http://100.92.146.101:8090/files/`
-- Web app: `http://100.92.146.101:8090/app/`
-- qBittorrent: `http://100.92.146.101:8080`
+- Backend API: `http://<TAILSCALE_HOST>:8000`
+- Nginx files/streaming: `http://<TAILSCALE_HOST>:8090/files/`
+- Web app: `http://<TAILSCALE_HOST>:8090/app/`
+- qBittorrent: `http://<TAILSCALE_HOST>:8080`
 
 ---
 
@@ -19,7 +21,7 @@
 
 If a tab or fetch fails, FIRST confirm the iPhone can reach Oracle over Tailscale:
 
-1. iPhone Safari → `http://100.92.146.101:8090/app/`.
+1. iPhone Safari → `http://<TAILSCALE_HOST>:8090/app/`.
 2. If Safari ALSO fails → problem is **network / Tailscale**, not the app. Fix network first.
 3. App-bug verdict is valid ONLY when Safari reaches Oracle but the app does not.
 
@@ -29,8 +31,8 @@ If a tab or fetch fails, FIRST confirm the iPhone can reach Oracle over Tailscal
 
 | # | Check | Pass | Fail evidence |
 |---|-------|------|---------------|
-| 0a | Tailscale app installed + logged in on iPhone | Status shows "Connected"; node sees `100.92.146.101` | Tailscale admin screenshot: device offline / key expired |
-| 0b | iPhone can reach Oracle | Safari → `http://100.92.146.101:8090/app/` loads | Endless spinner / "cannot connect" → Tailscale down (not app bug) |
+| 0a | Tailscale app installed + logged in on iPhone | Status shows "Connected"; node sees `<TAILSCALE_HOST>` | Tailscale admin screenshot: device offline / key expired |
+| 0b | iPhone can reach Oracle | Safari → `http://<TAILSCALE_HOST>:8090/app/` loads | Endless spinner / "cannot connect" → Tailscale down (not app bug) |
 
 ---
 
@@ -55,7 +57,7 @@ If a tab or fetch fails, FIRST confirm the iPhone can reach Oracle over Tailscal
 | 5b | Pull-to-refresh | Reloads list | No refresh / crash |
 
 **Pass def (4):** HTTP 200, JSON parsed, ≥1 row when videos exist.
-**Fail evidence:** Open `http://100.92.146.101:8000/api/completed-files` in Safari, save raw JSON. Confirm keys `name`, `path`, `url`, `modified_at`. (There is no `size` key — Videos hides size by design.)
+**Fail evidence:** Open `http://<TAILSCALE_HOST>:8000/api/completed-files` in Safari, save raw JSON. Confirm keys `name`, `path`, `url`, `modified_at`. (There is no `size` key — Videos hides size by design.)
 
 ---
 

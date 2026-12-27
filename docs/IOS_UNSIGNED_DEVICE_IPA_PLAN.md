@@ -1,5 +1,7 @@
 # Unsigned Device IPA Plan — Personal Cloud Downloader iOS App
 
+> **Historical.** The plan from before the workflow existed. It is now `.github/workflows/ios-unsigned-ipa.yml`; see PROJECT_CONTEXT, section A5. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 **Scope:** The safest GitHub Actions path to produce a downloadable **unsigned** real-iPhone IPA artifact, for personal install with Sideloadly/AltStore on Windows. No Apple signing in CI yet.
 
 ---

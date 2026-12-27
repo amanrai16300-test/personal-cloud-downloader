@@ -1,88 +1,259 @@
-# Personal Cloud Downloader Project Context
+# CloudBox (Personal Cloud Downloader): project context
 
-This document is the authoritative future reference for the completed CloudBox reliability and safety audit rollout. Prefer the current-state sections below over historical checkpoints. No secret, API key, password, token, private environment value, or media filename belongs here.
+**Part A** describes the project as it is now and is authoritative. **Part B** is the detailed and historical record of how it got there. Where they differ, Part A wins.
 
-## 1. Project overview
+New to the project? Start with [CONTINUATION.md](../CONTINUATION.md). The rules are in [AGENTS.md](../AGENTS.md).
 
-- Project: Personal Cloud Downloader / CloudBox.
-- Purpose: private personal cloud downloading and media streaming for legal files only.
-- Access: services remain private through Tailscale.
-- Download-size policy: 10GB is guidance only. CloudBox may download files larger than 10GB when storage allows. There is no automatic rejection, pause, or deletion based only on the 10GB value.
-- Mandatory usage rules: legal files only, Tailscale-private access, and quick deletion after use.
-- Files are not auto-deleted merely because a download completes.
+This repository is public. Private details appear only as placeholders such as `<TAILSCALE_HOST>`; CONTINUATION.md, section 8, explains them. Never add a key, password, token or private address here. Name a media title only when it is needed to identify a verified fix.
 
-## 2. Current production environment
+# Part A: current state
 
-- Provider: Oracle Cloud Always Free A1.
-- AWS is stopped historical backup only.
-- Hostname: `personal-cloud-downloader-vcn`.
-- Current Oracle Tailscale IP: `100.95.39.107`.
-- Current private Oracle IP: `10.0.0.129`.
-- Access path: Tailscale only.
-- OS: Ubuntu 24.04.
-- Approximate capacity: 4GB RAM, 50GB boot/root disk, 100GB CloudBox storage volume.
-- Oracle project directory: `/home/ubuntu/personal-cloud-downloader`; it is not a Git repository.
+Last reviewed: 28 December 2026.
 
-Current private services:
+## A1. Checkpoint
 
-```text
-FastAPI: http://100.95.39.107:8000
-qBittorrent: http://100.95.39.107:8080
-Web/files: http://100.95.39.107:8090
-Web app: http://100.95.39.107:8090/app/
-Files: http://100.95.39.107:8090/files/
-```
+| Part | Version | Evidence |
+| --- | --- | --- |
+| Active branch | `feature/direct-downloads`, not merged into `main` | Git |
+| Production backend | `b9c2603`, deployed 27 December 2026 at 19:30 UTC | Live file checksum equals the GitHub file; health check passed |
+| Production web app | `app.js` from `6e07f81`, `index.html` from `e54b5fb`, `style.css` from `e597ee5` | Live files compared with Git on 28 December 2026 |
+| iPhone app | IPA build #89 from `cd25e65` | GitHub Actions run succeeded; owner confirmed six checks (A7) |
 
-Use only `100.95.39.107` for current Oracle work. Older Oracle and AWS Tailscale IPs are historical and must not be used for SSH, deployment, API calls, WebViews, or testing.
+**The branch is ahead of production for the web app.** Commit `88c3c35` changed all three web files, and they have not been deployed. The iPhone app already requests `/app/?v=interaction-20261225`, but the server still answers with the August files.
 
-## 3. Security and usage rules
+SHA-256 of the deployed `backend/main.py`: `007b19c5892b9b715a6abeda96214d33b7b26c41694f814c9e4862c670390a8f`. The IPA of build #89: `f6a7cacd193ecc82a5577b2bb486c9f336d93e4bcaad09617b67444f1ffc8fe3`.
 
-- Use only for legal files.
-- Keep services private through Tailscale; do not expose ports 8000, 8080, or 8090 publicly.
-- Never whitelist the entire Tailscale `100.64.0.0/10` range.
-- Delete completed files quickly after streaming or downloading.
-- 10GB is guidance only, not an enforcement threshold. Do not add rejection, pause, or deletion logic based only on that value.
-- Do not store private keys, API keys, passwords, PEM contents, tokens, or secret values in this repository.
-
-## 4. Paths and deployment rules
+## A2. Architecture
 
 ```text
-Local backend:             backend/main.py
-Live Oracle backend:       /home/ubuntu/personal-cloud-downloader/backend/main.py
-Local web files:           frontend/app.js
-                           frontend/index.html
-                           frontend/style.css
-Live `/app/` web files:    /var/www/personal-cloud/app/app.js
-                           /var/www/personal-cloud/app/index.html
-                           /var/www/personal-cloud/app/style.css
-Local Trends script:        scripts/fetch_trends.py
-Live Trends script:        /home/ubuntu/personal-cloud-downloader/scripts/fetch_trends.py
-Generated Trends data:     /tmp/trends.json
-Trends trailer cache:      /tmp/cloudbox-trends-trailer-cache.json
-TMDB env file:             /home/ubuntu/.config/cloudbox/tmdb.env
+iPhone app / browser
+        |  Tailscale only
+        v
+Oracle Cloud server (Ubuntu)
+  Nginx          :8090   /app/ web downloader, /files/ completed files
+  FastAPI        :8000   backend/main.py
+  qBittorrent    :8080   Web API, used by the backend
+        |
+        v
+<MEDIA_ROOT>: separate ext4 volume
+  completed downloads, incomplete downloads, thumbnails
 ```
 
-- Backend deployment is manual: copy `backend/main.py`, run `python3 -m py_compile backend/main.py`, then restart `personal-downloader-api.service`.
-- Web deployment is manual: copy and verify `frontend/app.js`, `frontend/index.html`, and `frontend/style.css` together under `/var/www/personal-cloud/app/`. No backend restart is needed for these static frontend files.
-- `/home/ubuntu/personal-cloud-downloader/backend/app.js` is not the file currently served by `/app/`.
-- Trends deployment is manual: copy the script, compile it, then run it with the production environment.
-- Native iOS deployment uses the manual unsigned IPA workflow and Sideloadly.
-- Documentation-only changes require no Oracle deploy and no IPA build.
-- Oracle deploys are manual because the live project directory is not a Git repository.
+- **Services:** `personal-downloader-api` (backend), `qbittorrent-nox`, `nginx`. A cron job refreshes Trends every two hours.
+- **Hosting:** Oracle Cloud Always Free A1, Ubuntu 24.04. AWS is a stopped, historical backup.
+- **Access control:** Tailscale. The backend has no login of its own.
+- **State:** torrents live in qBittorrent, and files on the media volume. Direct Downloads jobs and the poster cache live only in memory and are lost on restart. Video progress is stored on the server, and also on the phone.
+- **Storage, read from the dashboard on 27 December 2026:** media volume 105.1 GB with 47.8 GB used; root filesystem 102.9 GB. Older records say the root disk is 50 GB. That does not match, so check the Oracle Console before planning any storage change.
+
+### Repository
+
+```text
+backend/main.py          All API routes and logic
+backend/qb_client.py     qBittorrent Web API client
+backend/settings.py      Settings from environment variables
+frontend/                Web downloader: app.js, index.html, style.css
+ios/project.yml          XcodeGen project; Podfile adds MobileVLCKit
+ios/PersonalCloudDownloader/
+  RootTabView.swift            Tabs, Edge tab bar, reconnect, More screen
+  CloudBoxEndpoints.swift      The only place the app's server address is set
+  Views/HomeView.swift         Cinematic Home and Library
+  Views/VideosView.swift       Videos, VideoGrouping, Signature folder view
+  Views/PlayerView.swift       Player (protected)
+  Views/VLCPlayerView.swift    VLC engine (protected)
+  Support/CloudBoxInteraction.swift  Shared colours, touch feedback, stills
+  TrendsView.swift, Views/...  Trends, Network, Settings, Converter, web screens
+scripts/                 Trends fetcher, app backup, server helpers
+.github/workflows/       iOS compile check and unsigned IPA build
+```
+
+### Dependencies
+
+- **Backend:** FastAPI, Uvicorn, Requests, Pydantic, python-dotenv, python-multipart, MarkItDown, pytesseract, Pillow. Versions are not pinned in `requirements.txt`.
+- **Server programs:** `ffmpeg` and `ffprobe` (thumbnails, subtitles), Tesseract (text in photos).
+- **iPhone app:** iOS 16 or later, SwiftUI, AVPlayer, WKWebView, MobileVLCKit `~> 3.6.0`. `Podfile.lock` is not in the repository, so each build resolves the newest 3.6.x version.
+- **Outside services:** TMDB (posters, Trends) and OpenSubtitles (optional). Their keys exist only on the server.
+
+## A3. Features
+
+**Backend**
+
+- Torrents through qBittorrent, with automatic pause on completion.
+- Direct Downloads from public HTTP/HTTPS links, Google Drive and Direct Cloud. Every address, redirect and connected peer is checked, so private and internal addresses are refused.
+- Deletion that verifies exact paths before removing anything.
+- Completed-file library, thumbnails, official TMDB artwork and saved video progress.
+- Subtitle extraction and search, document and web page conversion to Markdown, Trends, network and storage figures.
+
+**Web downloader**
+
+- One page: start a download by Magnet or Direct Link, follow the queue, stream, download, copy a VLC link or delete completed files, and view Trends.
+- Torrents refresh about every 5 seconds and completed files every 30 seconds. Direct Downloads refresh every 3 seconds when active and 15 when idle.
+
+**iPhone app**
+
+- **Home:** resume the last film, server, download, network and storage readings, signing expiry of the installed app, and the full Library.
+- **Downloader:** the web downloader inside the app.
+- **Videos:** the library for watching, grouped by folder. It has no delete or file-management controls.
+- **Network:** traffic figures.
+- **More:** qBittorrent, Files, Trends, Markdown Converter, Settings.
+- **Player:** AVPlayer for mp4, mov and m4v; VLC for mkv, avi and webm. Playback resumes, and a video counts as watched at 90%.
+
+## A4. API
+
+The backend listens on port 8000. The list matches the routes in `backend/main.py` at `b9c2603`.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/health` | Health check. The only safe probe. |
+| `GET /api/home-dashboard` | All Home data. Also queues missing thumbnails and posters. |
+| `GET /api/network-usage` | Traffic figures |
+| `GET /api/trends` | Stored Trends data |
+| `POST /api/add-magnet` | Add a torrent |
+| `GET /api/torrents` | List torrents. **Can pause completed torrents.** |
+| `GET /api/torrents/{hash}/files` | Files in a torrent |
+| `POST /api/torrents/{hash}/select-file`, `/start`, `/pause` | Control a torrent |
+| `DELETE /api/torrents/{hash}` | Delete a torrent and its verified files |
+| `GET /api/qbittorrent/test` | Test the qBittorrent login |
+| `POST /api/direct-downloads`, `GET /api/direct-downloads` | Start, list |
+| `GET /api/direct-downloads/{id}` | One job |
+| `POST /api/direct-downloads/{id}/cancel` | Cancel an active job |
+| `DELETE /api/direct-downloads/{id}` | Remove a finished job and its file |
+| `GET /api/completed-files` | Library. **Not read-only:** can move loose videos into folders, clean up subtitles and queue thumbnails. |
+| `DELETE /api/completed-files?path=` | Delete one exact file or folder |
+| `GET /api/video-progress`, `POST /api/video-progress` | Read, save progress |
+| `POST /api/subtitles/extract`, `POST /api/subtitles/search` | Subtitles for one video |
+| `POST /api/convert-markdown`, `POST /api/convert-markdown-url` | Convert a file, a web page |
+
+Browser requests are accepted only from the production web address.
+
+## A5. Build, deploy, verify, roll back
+
+Each step here needs the owner's approval at the time. The server directory is not a Git repository; never run `git pull` there.
+
+### Backend
+
+1. Commit and push the change. Deploy only the pushed version.
+2. Confirm that the live file equals the last deployed commit, apart from line endings. If it does not, stop and find out why.
+3. Check that no Direct Download is active. A restart cancels active jobs and clears the list.
+4. Upload `main.py` to a new temporary name, never straight over the live file. Compare its SHA-256 with `git show <commit>:backend/main.py | sha256sum`. Do not hash a Windows working copy, because its line endings differ.
+5. Run `python3 -m py_compile` on the uploaded file.
+6. Back up the live file beside itself: `cp -p main.py main.py.before-<change>-<UTC time>`.
+7. Move the new file into place and restart only `personal-downloader-api.service`.
+8. Poll `/api/health` for up to 30 seconds, then check the service log for errors and test the changed behaviour.
+
+**Roll back:** copy the backup over `main.py`, restart the same service and check `/api/health`. The backup from the latest deployment is `<APP_DIR>/backend/main.py.before-poster-match-20261227-193032`. It holds the version from commit `8184189`.
+
+### Web app
+
+Back up the three live files in `<WEB_ROOT>`, then replace `app.js`, `index.html` and `style.css` together. When a file changes, change its `?v=` value in `index.html`, and in `CloudBoxEndpoints.swift` for the iPhone app. Nothing needs a restart. Check the page on port 8090; port 80 is a different site. Roll back by restoring the three files.
+
+### Trends script
+
+Copy `scripts/fetch_trends.py`, compile it, then run it with the environment from `<TMDB_ENV_FILE>`. See section 12.
+
+### iPhone app
+
+- **iOS Build Check** (`ios-build.yml`): compiles for the simulator. Runs on pull requests, or by hand.
+- **iOS Unsigned Device IPA** (`ios-unsigned-ipa.yml`): by hand only. Choose the branch in GitHub under Actions, then download the `PersonalCloudDownloader-unsigned` artifact.
+
+Record the run number, commit and SHA-256. Install with Sideloadly. A free Apple ID signature lasts seven days; Home shows the expiry date. To roll back, install the previous IPA, or build the earlier commit from a branch that points to it. GitHub deletes old artifacts, so keep the last good IPA.
+
+### Backups
+
+- **Before each deployment:** a timestamped copy beside the replaced file, as above.
+- **App backup:** `scripts/backup_cloudbox_app.sh` saves the app, its settings and service files to Oracle Object Storage, without media. `scripts/cloudbox-app-backup.cron` runs it daily once installed. Whether it is installed and working on the server was not checked in this review. The backup contains secrets, so its location is private.
+- **Media is not backed up.**
+
+## A6. Approved design
+
+Approved on 25 December 2026 and built in `d576b0f`.
+
+**Principles.** Creativity should improve the application, not complicate it. No experimental metaphors. Server, storage, download and network information is always immediately accessible. Every element serves a purpose.
+
+- **Cinematic Home.** The film being watched fills the top of the page, and its still gives every surface one colour. Below it, one panel holds every server reading. Then the Library shows every title in one horizontal row, latest first, without a limit. A series appears once, as its folder. It shows Watched only when all its videos are watched. A saved copy opens when the server is out of reach.
+- **Edge tab bar.** Used on every tab: no box, a solid ground, and one bright line over the chosen tab. It takes its colour from the screen above. Tabs and order: Home, Downloader, Videos, Network, More. It is 74 points tall, like the bar it replaced.
+- **Signature folder view.** For the folder view only. Neutral surfaces, so that the strong colours come from the films; a pale "ice" light marks what is live. The cover is a boxed set with one spine for each film, and progress is an engraved gauge.
+- **Touch and motion.** Light means something happened. Touched surfaces sink and their edge brightens. Nothing overshoots. Reduce Motion keeps the light and drops the movement.
+
+**Protected.** The Player stays exactly as it is unless the owner explicitly asks. All other screens keep their design until the owner approves a change to that screen. Approval is per screen, and a preview comes first.
+
+**Not chosen.** The Glass and Title tab bars, and the earlier Home rounds (Refined, Signature, Bold, Feature, The Line, Label, Drawers).
+
+## A7. Recent fixes and decisions
+
+### Home Library (`cd25e65`, `HomeView.swift` only)
+
+- **Order.** All server timestamps had fractional seconds that the date reader refused, so the row fell back to alphabetical order. They are now read correctly.
+- **Creation time was rejected** as the sort key, because it records the start of a download. Modification time is used instead.
+- **Artwork.** A stalled poster request also held back the video thumbnail. Both now load at the same time, and the poster wins. Official artwork requests time out after 15 idle seconds.
+- **Grouping.** The film *Normal* appeared as a series because its folder also held a release group's 19.5-second intro clip. Home now hides such a clip only when all of these are true: the folder holds exactly two videos and has release details in its name; the clip is named "`<group> RG`", matching the end of the folder name; and the other video is the one the folder is named after. The general grouping rule, `VideoGrouping`, was not changed.
+- **Review.** A rule check on 18 real names removed only the intro clip. Two independent reviews found no blocking defect.
+
+### Official posters (`b9c2603`, `backend/main.py` only)
+
+- **Cause.** Titles containing "&", and films renamed after release, did not equal TMDB's title.
+- **Matching.** The strict comparison of title and year still runs first. If it finds nothing and the year is known, a second pass reads "&" as "and" on both sides, and accepts only a result with a date in the same year. A first version applied this to every title and broke names that drop the "&"; review caught that before release.
+- **Aliases.** `TMDB_TITLE_ALIASES` maps two verified 2026 films to their TMDB titles: *G.D.N* and *Prahaar: The Untold Story of Ujjwal Nikam*. Add an alias only after verifying the film; never for a guess.
+- **Fallback.** Without a confident match or a poster, the video thumbnail is shown. A wrong poster is never acceptable.
+- **Cache.** Results, including "no match", stay in memory for 6 hours and are cleared by a restart.
+- **Tests before release.** 39 of 39 checks and 7,938 old/new comparisons passed, using simulated TMDB answers. The final independent review passed. The scripts are not in the repository.
+- **After deployment.** The three missing posters appeared and were correct, and the existing movies and episodes were unchanged.
+
+### iPhone confirmation
+
+The owner confirmed these by hand; they are functional checks, not automated tests: the Library is sorted latest first; official posters display correctly after the backend deployment; *Normal* appears as a standalone movie; the KINGDOM RG intro is hidden from Home; *Adarsh Baal Vidyalaya* opens as a series; Continue Watching and the Player work normally.
+
+## A8. Known limitations and open checks
+
+**Limitations**
+
+- "Latest first" uses modification time, which only approximates the date added.
+- Direct Downloads history is lost when the backend restarts. The files stay.
+- KINGDOM RG thumbnail generation fails and is retried without end. The likely cause is the frame-quality check, but that is not proven.
+- The intro clip is hidden on Home only. The Videos tab still groups that folder as before.
+- The under-10GB rule is a guideline and is not enforced. `MAX_DOWNLOAD_GB` is loaded but never used. Do not add enforcement without approval.
+- The web changes in `88c3c35` are not deployed (A1).
+- A locally served web page cannot call a local backend, because of the allowed-origin setting ([SETUP.md](SETUP.md)).
+- Home still contains temporary artwork diagnostics, opened by holding the CloudBox title for two seconds.
+- There is no automated test suite.
+
+**Not yet verified**
+
+- A complete new Direct Download, from start to Remove, with the file confirmed gone (since `8184189`).
+- That a loose file stays in place until qBittorrent has fully finished it.
+- VLC behaviour during phone calls, audio interruptions and network stalls.
+- The signing expiry shown on Home and the separate storage totals. Both are in build #89, but were not among the confirmed checks.
+- Keyboard use of the web delete dialog in a production browser.
+
+## A9. Future plans: not approved, not implemented
+
+These are ideas only. None of this exists. Each needs its own design and the owner's approval before any work starts.
+
+- An Android TV account for streaming only.
+- A separate restricted account with limited access.
+- A further dedicated 100 GB of Oracle storage. The recorded Always Free allowance is 200 GB for all volumes together, and the two current filesystems already add up to roughly that. Check the Oracle Console for actual volume sizes and possible cost first.
+- Media transfers controlled by an administrator, without storing a file twice.
+- A Direct Downloads history that survives restarts.
+- Reliable tracking of the date each file was added.
+
+The backend has no accounts today, so both account ideas need authentication first.
+
+# Part B: detailed and historical record
+
+Written as each piece of work finished. "Current" here means current at that time. Part A replaces anything that differs.
 
 ## 4A. CloudBox Reliability and Safety Audit Rollout — July 2026
 
-Authoritative rollout checkpoint:
+Rollout checkpoint, July 2026:
 
 - Branch: `fix/cloudbox-audit-reliability`.
 - Main consolidated audit commit: `17fe898`.
 - Branch is pushed to GitHub.
-- Oracle backend, web frontend, and Trends script were manually deployed from this branch.
+- Oracle backend, web frontend, and Trends script were manually deployed from this branch. Later backend deployments came from `feature/direct-downloads`.
 - Consolidated unsigned IPA was built successfully from this branch, installed on an iPhone, and confirmed working.
 - Archive compatibility compile errors were fixed in a later commit on the same branch. The later commit hash is intentionally not recorded here.
 - This branch has not been documented as merged into `main`.
 
-The current production-verified state, implemented code, remaining runtime checks, optional features, and historical experiments are separated below.
+The production-verified state at that time, implemented code, remaining runtime checks, optional features, and historical experiments are separated below.
 
 ## 5. Current backend / API status
 
@@ -112,7 +283,7 @@ Deletion fix checkpoint:
 
 ### Security
 
-- CORS is restricted to `http://100.95.39.107:8090`.
+- CORS is restricted to `http://<TAILSCALE_HOST>:8090`.
 - Markdown URL conversion validates DNS resolution and the actual connected peer address. Redirect targets receive the same SSRF checks.
 - Private, loopback, link-local, and internal addresses remain blocked.
 - TLS verification remains enabled.
@@ -135,10 +306,10 @@ Deletion fix checkpoint:
 
 ### Oracle production verification
 
-Verified live backend file: `/home/ubuntu/personal-cloud-downloader/backend/main.py`.
+Verified live backend file: `<APP_DIR>/backend/main.py`.
 
 - Backup: `backend/main.py.before-audit-fixes`.
-- The deployed incomplete-file organization guard was verified in `/home/ubuntu/personal-cloud-downloader/backend/main.py`. Before deployment, the guard constant and helper were present and no unexpected `psycopg` import was present.
+- The deployed incomplete-file organization guard was verified in `<APP_DIR>/backend/main.py`. Before deployment, the guard constant and helper were present and no unexpected `psycopg` import was present.
 - The uploaded Oracle file SHA-256 was `c72c394c7d52bf0b712b029a00b4927579d6c31ec68752f5c1458195fa79f685`.
 - Python compilation passed, `personal-downloader-api.service` restarted successfully, and Uvicorn completed application startup. `GET /api/health` returned `200` with `status: ok`; `GET /api/completed-files` returned `200` with valid JSON; live web polling returned `200` for both `/api/torrents` and `/api/completed-files`; no new traceback occurred after final deployment.
 - `GET /api/home-dashboard` also returned valid server, library, network, Continue Watching, and Recently Added data.
@@ -147,7 +318,7 @@ Verified live backend file: `/home/ubuntu/personal-cloud-downloader/backend/main
 
 ### Storage monitoring
 
-- `backend/main.py` validates that `/srv/personal-cloud` is an actual mount or bind mount before reporting it as CloudBox storage.
+- `backend/main.py` validates that `<MEDIA_ROOT>` is an actual mount or bind mount before reporting it as CloudBox storage.
 - An existing but unmounted CloudBox directory can no longer inherit Oracle root-disk totals.
 - Mount detection uses `/proc/self/mountinfo` with filesystem identity and performs a second identity check after reading usage to guard against mount-change races.
 - CloudBox data storage and Oracle root storage are reported separately.
@@ -157,7 +328,7 @@ Verified live backend file: `/home/ubuntu/personal-cloud-downloader/backend/main
 - Missing, inaccessible, or changed storage returns safe unavailable/error states without exposing paths, raw exceptions, or internal details.
 - Uploaded backend SHA-256: `ba0750cfab5e2018fd69c49e4829f05d47a2644c1028666031dd9a51008fdb02`.
 - Python AST and `py_compile` checks passed. `personal-downloader-api.service` restarted and remained active, and Uvicorn completed startup successfully.
-- `/srv/personal-cloud` was verified as `/dev/sdb`, ext4, and a real mount. `GET /api/home-dashboard` returned storage service available, separate CloudBox storage totals, `root_disk.status: ok`, and `same_filesystem_as_cloudbox: false`.
+- `<MEDIA_ROOT>` was verified as `a separate block device`, ext4, and a real mount. `GET /api/home-dashboard` returned storage service available, separate CloudBox storage totals, `root_disk.status: ok`, and `same_filesystem_as_cloudbox: false`.
 - No rollback was required.
 
 ### Secure Direct Downloads — August 2026
@@ -209,7 +380,7 @@ Verified live backend file: `/home/ubuntu/personal-cloud-downloader/backend/main
 - Python compilation passed; `personal-downloader-api.service` restarted and remained active; `/api/health` returned `{"status":"ok"}`; and live `/api/direct-downloads`, `/api/torrents`, and `/api/completed-files` requests returned 200 after startup. The first immediate health request preceded Uvicorn binding; its successful retry confirms this was startup timing, not a backend failure.
 - Two legacy orphan media folders from pre-fix Direct Remove behavior were deleted separately through the existing safe `DELETE /api/completed-files` endpoint. Associated thumbnail cleanup completed without warnings, and read-only filesystem verification confirmed both paths were gone. These legacy items predated identity recording and were not claimed by the new Direct Remove endpoint.
 
-## 6. Current iOS app and reconnect architecture
+## 6. iOS app and reconnect architecture
 
 - App: CloudBox, in `ios/PersonalCloudDownloader/`.
 - Stack: SwiftUI, WKWebView, URLSession/Codable, AVPlayer/AVKit, MobileVLCKit.
@@ -224,12 +395,11 @@ Verified live backend file: `/home/ubuntu/personal-cloud-downloader/backend/main
 
 ### iOS Downloader WebView cache-busting
 
-- The iOS Downloader tab previously loaded the unversioned `http://100.95.39.107:8090/app/`. `DownloaderView.swift` passes `CloudBoxEndpoints.downloaderWebAppURL` through `WebScreen` to the shared `WebView`.
+- The iOS Downloader tab previously loaded the unversioned `http://<TAILSCALE_HOST>:8090/app/`. `DownloaderView.swift` passes `CloudBoxEndpoints.downloaderWebAppURL` through `WebScreen` to the shared `WebView`.
 - The shared WebView creates `URLRequest(url:)` with the default `.useProtocolCachePolicy`. Because the HTML URL retained the same cache key after the Phase 6 web deployment, WKWebView could reuse stale `/app/` HTML and never discover the versioned CSS and JavaScript references.
 - The earlier Phase 6 native fix changed only `ios/PersonalCloudDownloader/CloudBoxEndpoints.swift` and used `/app/?v=phase6-20260728`. That Phase 6 cache-bust was built, installed, and verified on iPhone.
-- The current iOS Direct Downloads cache-bust is `/app/?v=direct-downloads-20260816`. It is included in commit `b33082a` (`fix: bust Direct Downloads web cache`), committed and pushed on `feature/direct-downloads`.
+- The August 2026 iOS cache-bust was `/app/?v=direct-downloads-20260816`, since replaced by `interaction-20261225` in `88c3c35`. It was included in commit `b33082a` (`fix: bust Direct Downloads web cache`), committed and pushed on `feature/direct-downloads`.
 - No shared WebView cache policy changed. `WKWebsiteDataStore.default()`, cookies, sessions, Retry behavior, navigation, popup handling, and every other WebView remain unchanged.
-- The new Direct Downloads iOS URL version has not yet been verified through a newly built and installed IPA. Do not mark this cache version as device-verified.
 
 ### Root reconnect
 
@@ -258,7 +428,7 @@ Verified live backend file: `/home/ubuntu/personal-cloud-downloader/backend/main
 - Failed WebViews expose a real Retry action that reloads the same persistent `WKWebView` and website data store.
 - qBittorrent session login may still be lost after a full app restart.
 
-## 7. Current Web Downloader status
+## 7. Web Downloader status (August 2026, still the deployed version)
 
 ### Phase 6 redesign checkpoint
 
@@ -274,7 +444,7 @@ Verified live backend file: `/home/ubuntu/personal-cloud-downloader/backend/main
 - Status feedback uses fixed success, warning, error, and offline toasts with timer ownership protection. Identical persistent offline errors are not rewritten on later five-second polls, preventing repeated live-region announcements.
 - Initial queue loading shows exactly two reduced-motion-aware skeleton cards once. A torrent connectivity failure preserves and subtly dims existing cards; successful recovery restores their normal presentation.
 - Existing API contracts, hostname-derived API URL, five-second torrent polling, thirty-second completed-file polling, generation guards, keyed reconciliation, focus preservation, delete-modal behavior, Completed Files, and Trends behavior remain unchanged.
-- Current cache-busting asset URLs are `style.css?v=phase6-20260728` and `app.js?v=direct-remove-confirm-20260817`. The CSS version intentionally remains unchanged.
+- Cache-busting asset URLs in production since August 2026 are `style.css?v=phase6-20260728` and `app.js?v=direct-remove-confirm-20260817`. The CSS version intentionally remains unchanged.
 
 - API base URL derives from `window.location.hostname`; the historical hardcoded Oracle IP is gone.
 - API requests use a 15-second `AbortController` timeout with stale-controller cleanup.
@@ -304,14 +474,13 @@ Verified live backend file: `/home/ubuntu/personal-cloud-downloader/backend/main
 - Direct cards show filename, state, progress, downloaded/total bytes, current speed, and a Direct badge. Active jobs provide Cancel; terminal jobs provide Remove. Torrent and Direct jobs have distinct identities and state.
 - Active Direct polling is approximately 3 seconds and idle Direct polling approximately 15 seconds. Existing torrent polling remains approximately 5 seconds, and Completed Files polling remains approximately 30 seconds.
 - Existing torrent behavior, Completed Files, Trends, modal behavior, focus preservation, generation guards, and accessibility behavior were not intentionally changed. No hard 10GB rule was added.
-- `frontend/app.js` was deployed to `/var/www/personal-cloud/app/app.js`. `node --check` passed, live-file grep confirmed the Direct Downloads code, Nginx served the updated JavaScript, and `/app/` returned HTTP 200.
+- `frontend/app.js` was deployed to `<WEB_ROOT>/app.js`. `node --check` passed, live-file grep confirmed the Direct Downloads code, Nginx served the updated JavaScript, and `/app/` returned HTTP 200.
 - Browser testing completed a real public Google Drive download through Direct Link mode. Magnet mode and existing torrent cards remained operational.
-- Commit `b33082a` (`fix: bust Direct Downloads web cache`) changed `frontend/index.html` and `ios/PersonalCloudDownloader/CloudBoxEndpoints.swift`. It introduced web reference `app.js?v=direct-downloads-20260816`, which has since been superseded; the current iOS Downloader URL suffix remains `/app/?v=direct-downloads-20260816`.
-- `/var/www/personal-cloud/app/index.html` was updated on Oracle. Nginx served the new JavaScript version, `/app/` returned HTTP 200, and closing/reopening the browser normally—without a hard refresh—showed `Magnet | Direct Link` immediately. The permanent web cache-bust is deployed and browser-verified.
-- The iOS cache-version change is committed and pushed but still awaits the next IPA build, installation, and device verification.
+- Commit `b33082a` (`fix: bust Direct Downloads web cache`) changed `frontend/index.html` and `ios/PersonalCloudDownloader/CloudBoxEndpoints.swift`. It introduced web reference `app.js?v=direct-downloads-20260816`, which has since been superseded; the iOS Downloader URL suffix at that time was `/app/?v=direct-downloads-20260816`.
+- `<WEB_ROOT>/index.html` was updated on Oracle. Nginx served the new JavaScript version, `/app/` returned HTTP 200, and closing/reopening the browser normally—without a hard refresh—showed `Magnet | Direct Link` immediately. The permanent web cache-bust is deployed and browser-verified.
 - Commit `6e07f81` (`fix: confirm Direct Download removal`) updates `frontend/app.js`. Terminal Direct Download Remove now opens the existing accessible delete-confirmation modal, shows the filename when available, and warns that the downloaded file will be permanently deleted. Cancel and Escape remain non-destructive, focus trapping/restoration is preserved, and active Direct Download Cancel remains immediate. Torrent and Completed Files deletion flows are unchanged.
-- Commit `e54b5fb` (`fix: bust cache for Direct Remove confirmation`) changes only `frontend/index.html`. The served web reference is `app.js?v=direct-remove-confirm-20260817`; CSS remains `style.css?v=phase6-20260728`. The separate iOS Downloader URL remains `/app/?v=direct-downloads-20260816`, with its pending IPA/device-verification status unchanged.
-- `app.js` and `index.html` were manually deployed to `/var/www/personal-cloud/app/`. Nginx configuration passed. Correct static-app production verification uses port 8090: `/app/` returned 200 and served both the new JavaScript reference and confirmation code. Plain localhost port 80 is a different Nginx vhost and returns 404 for `/app/`.
+- Commit `e54b5fb` (`fix: bust cache for Direct Remove confirmation`) changes only `frontend/index.html`. The served web reference is `app.js?v=direct-remove-confirm-20260817`; CSS remains `style.css?v=phase6-20260728`.
+- `app.js` and `index.html` were manually deployed to `<WEB_ROOT>/`. Nginx configuration passed. Correct static-app production verification uses port 8090: `/app/` returned 200 and served both the new JavaScript reference and confirmation code. Plain localhost port 80 is a different Nginx vhost and returns 404 for `/app/`.
 
 ### Web Trends refresh and staleness
 
@@ -326,15 +495,17 @@ Verified live backend file: `/home/ubuntu/personal-cloud-downloader/backend/main
 
 ### Oracle production verification
 
-- Live URL remains `http://100.95.39.107:8090/app/`.
-- The live files served by `/app/` remain `/var/www/personal-cloud/app/app.js`, `/var/www/personal-cloud/app/index.html`, and `/var/www/personal-cloud/app/style.css`. The current web JavaScript cache version is `direct-remove-confirm-20260817`; the unchanged CSS cache version remains `phase6-20260728`.
+- Live URL remains `http://<TAILSCALE_HOST>:8090/app/`.
+- The live files served by `/app/` remain `<WEB_ROOT>/app.js`, `<WEB_ROOT>/index.html`, and `<WEB_ROOT>/style.css`. The current web JavaScript cache version is `direct-remove-confirm-20260817`; the unchanged CSS cache version remains `phase6-20260728`.
 - Browser verification confirmed that the versioned `app.js` loaded, `.dl-card` rows rendered, old `Delete torrent/files` text was absent, the queue summary displayed (for example, `5 ready`), and the compact `Start a download` composer appeared.
 - The backend/API remained healthy and returned live torrent data.
 - The redesign remains Tailscale-private and preserves the legal-files-only, quick-delete, and 10GB-guidance rules.
 
 Remaining web follow-ups are lower priority: production browser verification of delete-modal keyboard/focus accessibility.
 
-## 8. Current Home dashboard and TMDB artwork
+## 8. Home dashboard and TMDB artwork
+
+The Home layout described here was replaced by the Cinematic Home (A6). The data, cache and refresh behaviour still apply unless A7 says otherwise.
 
 - Home uses one aggregated `GET /api/home-dashboard` response for server, library, downloads, network, Continue Watching, and Recently Added data.
 - Home no longer fetches and rebuilds the entire completed-video library every 12 seconds. It uses cached completed-video data and refreshes it only when needed.
@@ -371,7 +542,7 @@ TMDB artwork remains server-side metadata enrichment. Missing keys, network fail
 - If the provisioning profile cannot be read, the card safely shows `Refresh status unavailable`.
 - This is local iOS functionality. No Apple ID, credentials, secrets, network calls, backend API changes, Oracle changes, or deployment were added or required. Existing Home artwork/cache, reconnect, dashboard polling, navigation, and other Home behavior were not intentionally changed.
 - `git diff --cached --check` passed before commit. Build/tests were not run during the Windows code-edit step.
-- Status: code is committed and pushed, but a new IPA has not been built, installed, or device-verified. IPA build and device verification remain pending. Do not mark App Refresh device-verified. The earlier Home poster IPA verification remains valid historical status and is not replaced by this checkpoint.
+- Status: included in IPA builds since then, including #89. The expiry display was not among the checks the owner confirmed. The earlier Home poster IPA verification remains valid historical status and is not replaced by this checkpoint.
 
 ### Home official-poster regression resolution — August 2026
 
@@ -485,7 +656,9 @@ AVPlayer progress/resume is implemented for `mp4`, `mov`, and `m4v`.
 
 Remaining device checks: phone-call/audio interruption recovery, real VLC network-stall classification (`.stopped` versus `.failed`), every 89.9%/90.0% boundary scenario, and every offline-to-online progress merge scenario.
 
-## 11. Current UI system
+## 11. Earlier UI system
+
+This was the design before 25 December 2026. Home, the tab bar and the folder view now follow A6; the other screens still use this style.
 
 - SwiftUI CloudBox visual language: deep navy background, raised surfaces, restrained bloom, white hairlines, blue accent, tinted icon chips, tracked captions, monospaced infrastructure labels, and Reduce Motion support.
 - Custom floating tab bar: Home, Downloader, Videos, Network, More; selected traits, haptics, home-indicator clearance, and existing accessibility remain.
@@ -515,10 +688,10 @@ Remaining device checks: phone-call/audio interruption recovery, real VLC networ
 - Shell: `/bin/bash`.
 - Schedule: `@reboot` after approximately 90 seconds and `0 */2 * * *` every 2 hours.
 - Timeout: 300 seconds.
-- Command changes into `/home/ubuntu/personal-cloud-downloader`, sources `/home/ubuntu/.config/cloudbox/tmdb.env`, then runs `/usr/bin/python3 scripts/fetch_trends.py`.
+- Command changes into `<APP_DIR>`, sources `<TMDB_ENV_FILE>`, then runs `/usr/bin/python3 scripts/fetch_trends.py`.
 - Logs append to `/tmp/cloudbox-trends.log`.
 
-Verified live script: `/home/ubuntu/personal-cloud-downloader/scripts/fetch_trends.py`; backup: `scripts/fetch_trends.py.before-audit-fixes`.
+Verified live script: `<APP_DIR>/scripts/fetch_trends.py`; backup: `scripts/fetch_trends.py.before-audit-fixes`.
 
 - Script compiled successfully.
 - Exact sourced production command exited 0 with no `TMDB_API_KEY is not set` errors.
@@ -527,11 +700,11 @@ Verified live script: `/home/ubuntu/personal-cloud-downloader/scripts/fetch_tren
 - Trailer cache was created.
 - Caveat: the fallback parser was not independently verified during an unsourced test. Production verification relies on Bash sourcing the environment file first.
 
-## 13. Branch and build status
+## 13. Branch and build history (to August 2026)
 
-Authoritative branches:
+Branches at that time:
 
-- `feature/direct-downloads` is the latest branch containing the secure Direct Downloads backend, web UI, permanent cache-busting changes, and Direct Cloud resolver. It is pushed to GitHub and is not documented as merged into `main`.
+- `feature/direct-downloads` contains the secure Direct Downloads backend, web UI, permanent cache-busting changes, and Direct Cloud resolver. It is pushed to GitHub and is not documented as merged into `main`.
 - Direct Downloads commits:
   - `547ecad` — `feat: add secure direct download backend`.
   - `d3e9847` — `feat: add direct downloads to web downloader`.
@@ -556,9 +729,8 @@ Authoritative branches:
   - `a28c6a4` — Fix Home artwork diagnostic compile error.
   - `abe4277` — Add temporary Home artwork forced test.
   - `aae841a` — Remove temporary Home artwork forced test.
-- The final normal, device-verified IPA was built from `aae841a` on `ui/cloudbox-responsive-redesign`. This branch is not documented as merged into `main`.
+- The device-verified August IPA was built from `aae841a` on `ui/cloudbox-responsive-redesign`. This branch is not documented as merged into `main`.
 - App Refresh / sideload expiry status was committed as `e925c55` (`feat: add Home app refresh expiry status`) on `ui/cloudbox-responsive-redesign` and pushed to GitHub.
-- Commit `e925c55` is a code checkpoint only: its IPA build, installation, and device verification remain pending. The last documented device-verified Home poster IPA remains the build from `aae841a`.
 - The final reconciliation fix was iOS-only and required no Oracle/backend update. Backend commit `d2c3f48` remains separately deployed and valid.
 - Oracle deploys are manual because the Oracle directory is not a Git repository.
 - IPA workflow is manual-only.
@@ -573,7 +745,7 @@ Authoritative branches:
 - The subtitle drag/resize experiment was removed because the tested subtitle was native VLC embedded content rendered inside the VLC drawable. SwiftUI gesture changes could not affect it. Native embedded subtitles still cannot be moved or resized through SwiftUI; sidecar subtitle behavior remains the supported app-rendered path.
 - Keep root-cause lessons from older checkpoints, but do not describe removed subtitle gestures as current functionality.
 
-## 15. Final status
+## 15. Status after the July and August 2026 rollouts
 
 - Oracle backend, web frontend, and Trends script are deployed and production-verified.
 - The secure Direct Downloads backend is deployed and production-verified. Generic HTTPS public-file downloads, small public Google Drive downloads, and the large Google Drive virus-warning flow work.
@@ -582,18 +754,19 @@ Authoritative branches:
 - The Direct Remove confirmation UI and `direct-remove-confirm-20260817` web cache bust are deployed and production-served on port 8090. Active Direct Cancel and existing torrent/Completed Files confirmation behavior remain unchanged.
 - The ownership-safe Direct physical-delete backend is deployed, checksum-matched, compilation-checked, service-restarted, and backend-health verified. Legacy pre-fix orphans were removed separately through the safe Completed Files endpoint and verified absent.
 - A fresh Direct Download created after `8184189` has not yet completed the full production runtime check of download → completed → Remove → physical file absent; do not describe that path as end-to-end production-verified yet.
-- The new iOS Direct Downloads URL/cache version is committed and pushed but still awaits the next IPA build, installation, and device verification.
 - Backend storage separation is deployed and production-verified.
 - The consolidated IPA from `fix/cloudbox-audit-reliability` built successfully, was installed, and is working.
 - The latest Home foreground reconnect fix is built, installed, and iPhone-verified.
 - The August 2026 long-duration Home official-poster regression is fixed in iOS and device-verified, including after more than six hours of inactivity/background time.
-- App Refresh / sideload expiry status is committed and pushed in `e925c55`, but its IPA build, installation, and device verification are still pending; no Oracle/backend/web deployment is required.
+- App Refresh / sideload expiry status is committed and pushed in `e925c55`, and included in later IPA builds; no Oracle/backend/web deployment is required.
 - Backend, Downloader, Home, Videos, folders, Player, Network, Trends, Markdown Converter, qBittorrent WebView, Files WebView, TMDB artwork, subtitles, AVPlayer/VLC progress, and reconnect infrastructure are operational.
 - Everything remains private through Tailscale.
 - 10GB is guidance only; legal-files-only, Tailscale-private, and quick-delete rules remain mandatory.
 - Remaining work consists of edge-case runtime checks, lower-priority cleanup, and optional enrichment—not blockers for the current rollout.
 
-## 16. Remaining follow-ups
+## 16. Follow-ups from the July and August 2026 rollouts
+
+A8 holds the current list of limitations and open checks. The optional features below are not approved work.
 
 ### Home artwork diagnostic cleanup
 
@@ -603,7 +776,6 @@ Authoritative branches:
 
 ### Runtime/configuration checks
 
-- Build, install, and device-verify the new iOS `/app/?v=direct-downloads-20260816` cache version. This remains separate from the already device-verified historical Phase 6 cache-bust.
 - Create a fresh Direct Download after `8184189` and verify the complete production path: download → completed → Remove → exact physical media absent. This is the remaining runtime verification for ownership-safe Direct deletion.
 - On the next genuine active or paused-incomplete download, confirm the loose media file remains unmoved until qBittorrent reports full torrent and file completion plus a safe terminal state (`pausedUP` or `stoppedUP`). This is runtime verification, not an implementation blocker.
 - Test VLC phone calls and audio interruptions.
@@ -625,6 +797,6 @@ Authoritative branches:
 - Monthly egress budget.
 - Videos search, sort, unwatched, and Up Next.
 
-- Build and install a new IPA and verify Home shows separate CloudBox and Oracle root totals, preserves legacy cached-response loading, and leaves other Home behavior unchanged.
+- Verify that Home shows separate CloudBox and Oracle root totals, preserves legacy cached-response loading, and leaves other Home behavior unchanged.
 
 Do not re-add hard 10GB enforcement as an optional feature.

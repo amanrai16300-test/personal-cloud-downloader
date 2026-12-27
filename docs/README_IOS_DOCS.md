@@ -1,8 +1,10 @@
 # Personal Cloud Downloader iOS Documentation Pack
 
+> **Historical.** Index of the first iOS documents, June 2026. The app has since been built. `PROJECT_CONTEXT_IOS_UPDATE.md`, named below, is not in the repository. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 Created: 2026-06-01  
 Project: Personal Cloud Downloader  
-Repo path on Windows: `C:\my space\Projects\cloud_download`
+Repo path on Windows: `<LOCAL_REPO>`
 
 ---
 
@@ -19,7 +21,7 @@ The goal is to avoid wrong direction, generic AI design, or accidental breaking 
 Put these files inside your project:
 
 ```text
-C:\my space\Projects\cloud_download\docs\
+<LOCAL_REPO>\docs\
 ```
 
 Recommended final structure:
@@ -69,7 +71,7 @@ It contains the exact short section to copy into the existing `docs/PROJECT_CONT
 The existing web downloader must stay available for laptop/PC:
 
 ```text
-http://100.92.146.101:8090/app/
+http://<TAILSCALE_HOST>:8090/app/
 ```
 
 The iOS app is an extra mobile layer, not a replacement.

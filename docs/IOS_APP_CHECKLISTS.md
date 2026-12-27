@@ -1,5 +1,7 @@
 # Personal Cloud Downloader iOS App Checklists
 
+> **Historical.** Checklists from the first iOS phases, June 2026. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 Created: 2026-06-01  
 Project: Personal Cloud Downloader
 
@@ -90,7 +92,7 @@ Raw files browser layout
 Video must play from:
 
 ```text
-http://100.92.146.101:8090/files/<filename>
+http://<TAILSCALE_HOST>:8090/files/<filename>
 ```
 
 Not from:
@@ -138,9 +140,9 @@ Capacitor is not forbidden forever, but SwiftUI is the recommended first path.
 WebView screens:
 
 ```text
-Downloader -> http://100.92.146.101:8090/app/
-qBittorrent -> http://100.92.146.101:8080
-Files -> http://100.92.146.101:8090/files/
+Downloader -> http://<TAILSCALE_HOST>:8090/app/
+qBittorrent -> http://<TAILSCALE_HOST>:8080
+Files -> http://<TAILSCALE_HOST>:8090/files/
 ```
 
 Each should:

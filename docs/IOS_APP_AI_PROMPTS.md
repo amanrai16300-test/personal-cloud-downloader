@@ -1,5 +1,7 @@
 # Personal Cloud Downloader iOS App AI Prompts
 
+> **Historical.** Prompts from the first iOS phases, June 2026. For new sessions, use the prompt in CONTINUATION.md, section 9. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 Created: 2026-06-01  
 Project: Personal Cloud Downloader
 
@@ -71,10 +73,10 @@ Create a private SwiftUI iOS app shell with tabs:
 Home, Downloader, Videos, qBittorrent, Files.
 
 Requirements:
-- Home checks backend health from http://100.92.146.101:8000/api/health.
-- Downloader tab opens http://100.92.146.101:8090/app/ inside the app using WKWebView.
-- qBittorrent tab opens http://100.92.146.101:8080 inside the app using WKWebView.
-- Files tab opens http://100.92.146.101:8090/files/ inside the app using WKWebView.
+- Home checks backend health from http://<TAILSCALE_HOST>:8000/api/health.
+- Downloader tab opens http://<TAILSCALE_HOST>:8090/app/ inside the app using WKWebView.
+- qBittorrent tab opens http://<TAILSCALE_HOST>:8080 inside the app using WKWebView.
+- Files tab opens http://<TAILSCALE_HOST>:8090/files/ inside the app using WKWebView.
 - Videos tab is only a placeholder for now.
 - Add a simple Tailscale reminder/helper in Home or Settings.
 - Keep all URLs in one config file.
@@ -100,7 +102,7 @@ Goal:
 Create a clean watch-only video library.
 
 Requirements:
-- Call GET http://100.92.146.101:8000/api/completed-files.
+- Call GET http://<TAILSCALE_HOST>:8000/api/completed-files.
 - Filter video files only: .mp4, .mkv, .avi, .mov, .webm, .m4v.
 - Show clean video names.
 - Show empty state when no videos exist.
@@ -127,7 +129,7 @@ Play selected videos inside the app from existing Nginx /files/ links.
 
 Requirements:
 - Use the selected VideoItem stream_url.
-- Play from http://100.92.146.101:8090/files/<filename>.
+- Play from http://<TAILSCALE_HOST>:8090/files/<filename>.
 - Use VLC-style/MobileVLCKit player integration if available.
 - Add basic player controls: play/pause, seek, back button, full-screen-friendly layout.
 - Handle unsupported file or network failure with a simple message.

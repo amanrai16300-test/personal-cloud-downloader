@@ -1,36 +1,20 @@
 # Usage
 
-Use only with legal torrents.
+Legal files only. Connect the device to Tailscale first, then open the CloudBox app, or the web downloader at `http://<TAILSCALE_HOST>:8090/app/`.
 
-## Daily Flow
+## Download
 
-1. Connect device to Tailscale.
-2. Open the frontend.
-3. Enter API base URL.
-4. Enter API key.
-5. Paste a legal magnet link.
-6. Add magnet paused.
-7. Wait for metadata.
-8. Open file list.
-9. Select one file.
-10. Start torrent.
-11. Wait for completion.
-12. Open completed file link in browser, VLC, or another player.
+- **Magnet:** paste a magnet link and start the download.
+- **Direct Link:** paste a public HTTPS, Google Drive or Direct Cloud link. Cancel stops an active download. Remove deletes a finished one together with its file.
 
-## Torrent Actions
+Keep downloads under 10GB. This is a guideline; the software does not enforce it.
 
-- Add magnet: sends magnet to qBittorrent paused.
-- Select one file: skips all files, then enables selected file.
-- Start: resumes torrent.
-- Pause: pauses torrent.
-- Delete: removes torrent from qBittorrent. The frontend default does not request file deletion.
+The list of Direct Downloads is cleared when the backend restarts. The downloaded files stay.
 
-## Completed Files
+## Watch
 
-Completed file links are built from:
+In the iPhone app, open a title from Home or Videos. On a computer, open a completed file in the browser, or copy its link into VLC.
 
-```text
-PUBLIC_FILE_BASE_URL + relative file path
-```
+## Clean up
 
-Set `PUBLIC_FILE_BASE_URL` to your private Tailscale Nginx file URL.
+Delete files soon after use, from Completed Files or by deleting the torrent. Both ask for confirmation and permanently remove the files. Nothing is deleted automatically when a download completes.

@@ -1,5 +1,7 @@
 # Progress
 
+> **Historical.** Early progress log, May and June 2026. Later work is recorded in PROJECT_CONTEXT. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 ## 2026-06-02
 
 - iOS VLC subtitle overlay + backend extraction milestone (branch `feature/ios-companion-app`), runtime-verified on a real iPhone.
@@ -209,7 +211,7 @@
 - `VideosView` now navigates to `PlayerView` via `NavigationLink` / `navigationDestination`.
 - `CompletedFile` now supports `Hashable` and `streamURL` resolution.
 - `backend/main.py` was read-only only to confirm `CompletedFile.url` is generated as a stream link; not modified.
-- Deployed `CompletedFile.url` is an absolute, percent-encoded Nginx `/files/` URL: `http://100.92.146.101:8090/files/...`.
+- Deployed `CompletedFile.url` is an absolute, percent-encoded Nginx `/files/` URL: `http://<TAILSCALE_HOST>:8090/files/...`.
 - AVPlayer / AVKit playback added for `mp4`, `mov`, `m4v`.
 - MobileVLCKit dependency setup added with CocoaPods: `ios/Podfile`, `pod 'MobileVLCKit', '~> 3.6.0'`.
 - CocoaPods generated files ignored: `ios/Pods/` and `ios/PersonalCloudDownloader.xcworkspace/`.
@@ -228,7 +230,7 @@
 ## 2026-06-01
 
 - iOS Phase 2 native Videos library milestone (branch `feature/ios-companion-app`).
-- Videos tab fetches from `http://100.92.146.101:8000/api/completed-files`.
+- Videos tab fetches from `http://<TAILSCALE_HOST>:8000/api/completed-files`.
 - `CompletedFile` model matches real backend keys: `name`, `path`, `url`, `modified_at`.
 - `backend/main.py` was read-only only to confirm JSON field names; not modified.
 - Videos filters video files client-side by extension: `mp4`, `mov`, `m4v`, `mkv`, `avi`, `webm`.
@@ -267,9 +269,9 @@
 - SwiftUI app shell with TabView: Home, Downloader, Videos, qBittorrent, Files, Settings.
 - Reusable WKWebView support added (`WebView`, `WebScreen`).
 - ATS HTTP loading support added for private Tailscale URLs.
-- Downloader tab loads `http://100.92.146.101:8090/app/`.
-- qBittorrent tab loads `http://100.92.146.101:8080`.
-- Files tab loads `http://100.92.146.101:8090/files/`.
+- Downloader tab loads `http://<TAILSCALE_HOST>:8090/app/`.
+- qBittorrent tab loads `http://<TAILSCALE_HOST>:8080`.
+- Files tab loads `http://<TAILSCALE_HOST>:8090/files/`.
 - Home, Videos, and Settings remain placeholders.
 - No backend, frontend web app, Oracle, Nginx, qBittorrent, or Tailscale behavior changed.
 - Existing browser web downloader remains the main working app.

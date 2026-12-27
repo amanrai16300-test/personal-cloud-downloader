@@ -1,5 +1,7 @@
 # Personal Cloud Downloader Project Plan
 
+> **Historical.** The original project plan, May 2026. The sample code and settings in it are not the current ones. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 Created: 2026-05-29  
 Owner: Aman  
 Project type: Private personal cloud downloader and streamer  
@@ -231,13 +233,13 @@ At first, only SSH should be open.
 From your computer:
 
 ```bash
-ssh ubuntu@YOUR_ORACLE_PUBLIC_IP
+ssh <SSH_USER>@YOUR_ORACLE_PUBLIC_IP
 ```
 
 If your key file is needed:
 
 ```bash
-ssh -i /path/to/private-key ubuntu@YOUR_ORACLE_PUBLIC_IP
+ssh -i /path/to/private-key <SSH_USER>@YOUR_ORACLE_PUBLIC_IP
 ```
 
 ## 5.4 Update Server
@@ -412,7 +414,7 @@ tailscale ip -4
 Example:
 
 ```text
-100.80.20.10
+<TAILSCALE_HOST>
 ```
 
 Now your iPhone can privately access the server using this Tailscale IP.
@@ -475,7 +477,7 @@ http://TAILSCALE_SERVER_IP:8080
 Example:
 
 ```text
-http://100.80.20.10:8080
+http://<TAILSCALE_HOST>:8080
 ```
 
 Login:
@@ -638,7 +640,7 @@ http://TAILSCALE_SERVER_IP:8090/files/
 Example:
 
 ```text
-http://100.80.20.10:8090/files/
+http://<TAILSCALE_HOST>:8090/files/
 ```
 
 If you see a file list, it works.
@@ -663,7 +665,7 @@ http://TAILSCALE_SERVER_IP:8090/files/FILENAME.mp4
 Example:
 
 ```text
-http://100.80.20.10:8090/files/example.mp4
+http://<TAILSCALE_HOST>:8090/files/example.mp4
 ```
 
 4. Tap play.
@@ -1171,10 +1173,10 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=ubuntu
-WorkingDirectory=/home/ubuntu/personal-cloud-downloader/backend
-EnvironmentFile=/home/ubuntu/personal-cloud-downloader/backend/.env
-ExecStart=/home/ubuntu/personal-cloud-downloader/backend/.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000
+User=<SSH_USER>
+WorkingDirectory=<APP_DIR>/backend
+EnvironmentFile=<APP_DIR>/backend/.env
+ExecStart=<APP_DIR>/backend/.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000
 Restart=on-failure
 RestartSec=10
 
@@ -1671,10 +1673,10 @@ The app must be cloud-neutral:
 Current working private services:
 
 ```text
-qBittorrent Web UI: http://100.125.15.118:8080
-Nginx file streaming: http://100.125.15.118:8090/files/
-Completed downloads: /srv/personal-cloud/downloads/complete
-Incomplete downloads: /srv/personal-cloud/downloads/incomplete
+qBittorrent Web UI: http://<TAILSCALE_HOST>:8080
+Nginx file streaming: http://<TAILSCALE_HOST>:8090/files/
+Completed downloads: <MEDIA_ROOT>/downloads/complete
+Incomplete downloads: <MEDIA_ROOT>/downloads/incomplete
 ```
 
 Private access must remain through Tailscale only. Do not expose ports `8000`, `8080`, or `8090` publicly.
@@ -1773,8 +1775,8 @@ APP_PORT=8000
 QB_URL=http://127.0.0.1:8080
 QB_USERNAME=admin
 QB_PASSWORD=CHANGE_ME
-DOWNLOAD_COMPLETE_DIR=/srv/personal-cloud/downloads/complete
-DOWNLOAD_INCOMPLETE_DIR=/srv/personal-cloud/downloads/incomplete
+DOWNLOAD_COMPLETE_DIR=<MEDIA_ROOT>/downloads/complete
+DOWNLOAD_INCOMPLETE_DIR=<MEDIA_ROOT>/downloads/incomplete
 STREAM_BASE_URL=http://TAILSCALE_IP:8090/files
 MAX_DOWNLOAD_GB=10
 AUTO_PAUSE_ON_COMPLETE=true
@@ -1810,7 +1812,7 @@ Build simple Seedr-style UI:
 When a download completes:
 - Auto-pause the torrent to stop seeding
 - Mark it as Completed
-- Show final files from `/srv/personal-cloud/downloads/complete`
+- Show final files from `<MEDIA_ROOT>/downloads/complete`
 
 ### Phase 4
 

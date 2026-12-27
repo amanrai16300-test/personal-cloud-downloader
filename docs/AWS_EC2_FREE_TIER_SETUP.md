@@ -1,5 +1,7 @@
 # AWS EC2 Free Tier Setup
 
+> **Historical.** AWS is a stopped backup. Production runs on Oracle Cloud. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 AWS EC2 Free Tier is the practical small-storage path for this project. Keep downloads small, private, and temporary.
 
 Target:
@@ -122,7 +124,7 @@ chmod 600 /path/to/key.pem
 Connect:
 
 ```bash
-ssh -i /path/to/key.pem ubuntu@EC2_PUBLIC_IP
+ssh -i /path/to/key.pem <SSH_USER>@EC2_PUBLIC_IP
 ```
 
 If SSH fails, check:

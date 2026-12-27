@@ -1,5 +1,7 @@
 # Personal Cloud Downloader iOS App Development Phases
 
+> **Historical.** Phase plan and log from June 2026. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 Created: 2026-06-01  
 Project: Personal Cloud Downloader
 
@@ -101,9 +103,9 @@ SwiftUI app shell exists with TabView.
 Tabs: Home, Downloader, Videos, qBittorrent, Files, Settings.
 Reusable WKWebView support added: WebView and WebScreen.
 ATS HTTP loading support added for private Tailscale URLs.
-Downloader tab loads http://100.92.146.101:8090/app/
-qBittorrent tab loads http://100.92.146.101:8080
-Files tab loads http://100.92.146.101:8090/files/
+Downloader tab loads http://<TAILSCALE_HOST>:8090/app/
+qBittorrent tab loads http://<TAILSCALE_HOST>:8080
+Files tab loads http://<TAILSCALE_HOST>:8090/files/
 Home, Videos, and Settings are still placeholders.
 No backend, frontend web app, Oracle, Nginx, qBittorrent, or Tailscale behavior changed.
 Existing browser web downloader remains the main working app.
@@ -166,7 +168,7 @@ Raw file browser controls
 
 ```text
 Phase 2 native Videos library was added.
-Videos tab fetches from http://100.92.146.101:8000/api/completed-files
+Videos tab fetches from http://<TAILSCALE_HOST>:8000/api/completed-files
 CompletedFile model matches real backend keys: name, path, url, modified_at.
 backend/main.py was read-only only to confirm JSON field names.
 backend/main.py was not modified.
@@ -228,7 +230,7 @@ PlayerView was added as the dedicated video player route.
 VideosView now navigates to PlayerView using NavigationLink / navigationDestination.
 CompletedFile now supports Hashable and streamURL resolution.
 backend/main.py was read-only only to confirm CompletedFile.url is generated as a stream link; not modified.
-Deployed CompletedFile.url is an absolute, percent-encoded Nginx /files/ URL: http://100.92.146.101:8090/files/...
+Deployed CompletedFile.url is an absolute, percent-encoded Nginx /files/ URL: http://<TAILSCALE_HOST>:8090/files/...
 AVPlayer / AVKit playback was added for mp4, mov, m4v.
 MobileVLCKit dependency setup was added with CocoaPods: ios/Podfile, pod 'MobileVLCKit', '~> 3.6.0'.
 CocoaPods generated files are ignored: ios/Pods/ and ios/PersonalCloudDownloader.xcworkspace/.

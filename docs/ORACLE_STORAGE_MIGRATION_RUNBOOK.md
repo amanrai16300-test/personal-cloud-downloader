@@ -1,5 +1,7 @@
 # Oracle Storage Migration Runbook, CloudBox
 
+> **Historical.** Migration plan from June 2026. Media now lives on its own volume. The root filesystem measured 102.9 GB on 27 December 2026, not the 50 GB planned here, so check the Oracle Console before relying on any size below. Commands contain placeholders and cannot be run as written. Current state: [CONTINUATION.md](../CONTINUATION.md) and Part A of [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
 Created: 2026-06-08  
 Project: CloudBox / Personal Cloud Downloader  
 Purpose: Safely move CloudBox to a storage layout that protects the app and allows downloaded video data to survive if the VM instance breaks, while staying inside Oracle Always Free limits.
@@ -12,15 +14,15 @@ Final desired Oracle layout:
 
 ```text
 50GB boot volume
-100GB separate block volume mounted at /srv/personal-cloud
+100GB separate block volume mounted at <MEDIA_ROOT>
 Total Oracle Block Volume storage used: 150GB
 ```
 
 This is the target because:
 
 - Boot volume should hold only Ubuntu, CloudBox app code, packages, services, configs, and small app state.
-- Separate block volume should hold CloudBox runtime storage under `/srv/personal-cloud`.
-- If the VM instance breaks but the separate block volume survives, the data volume can be attached to a new VM and mounted again at `/srv/personal-cloud`.
+- Separate block volume should hold CloudBox runtime storage under `<MEDIA_ROOT>`.
+- If the VM instance breaks but the separate block volume survives, the data volume can be attached to a new VM and mounted again at `<MEDIA_ROOT>`.
 - Video files are not backed up to Object Storage.
 - App brain is backed up separately.
 
@@ -38,7 +40,7 @@ Boot volume, 50GB
 └── app-only backup scripts
 
 Separate block volume, 100GB
-└── /srv/personal-cloud
+└── <MEDIA_ROOT>
     ├── downloads/complete
     ├── downloads/incomplete
     ├── generated .srt / .vtt subtitle files
@@ -88,15 +90,15 @@ Current known Oracle setup:
 ```text
 Current VM boot volume: about 100GB
 Current root filesystem: about 96GB
-Current app path: /home/ubuntu/personal-cloud-downloader
-Current download path: /srv/personal-cloud/downloads
+Current app path: <APP_DIR>
+Current download path: <MEDIA_ROOT>/downloads
 Current access: Tailscale
 ```
 
 Important current deployment detail:
 
 ```text
-/home/ubuntu/personal-cloud-downloader is NOT a Git repo.
+<APP_DIR> is NOT a Git repo.
 Do not run git pull there.
 Use clone-copy deploy from /tmp when deploying.
 ```
@@ -105,16 +107,16 @@ Current live paths:
 
 ```text
 Backend live:
-/home/ubuntu/personal-cloud-downloader/backend/main.py
+<APP_DIR>/backend/main.py
 
 Web frontend live:
-/home/ubuntu/personal-cloud-downloader/backend/app.js
+<APP_DIR>/backend/app.js
 
 Trends script live:
-/home/ubuntu/personal-cloud-downloader/scripts/fetch_trends.py
+<APP_DIR>/scripts/fetch_trends.py
 
 TMDB env:
-/home/ubuntu/.config/cloudbox/tmdb.env
+<TMDB_ENV_FILE>
 ```
 
 Because the current boot volume is already 100GB, do not try to shrink it directly. The clean path is a new VM with a 50GB boot volume.
@@ -161,14 +163,14 @@ This migration protects the CloudBox app brain.
 Back up these before touching the current VM:
 
 ```text
-/home/ubuntu/personal-cloud-downloader
-/home/ubuntu/.config/cloudbox
+<APP_DIR>
+<SERVER_HOME>/.config/cloudbox
 /etc/systemd/system/personal-downloader-api.service
 /etc/systemd/system/qbittorrent*.service
 /etc/nginx/sites-available
 /etc/nginx/sites-enabled
-/home/ubuntu/.config/qBittorrent
-/home/ubuntu/.local/share/qBittorrent
+<SERVER_HOME>/.config/qBittorrent
+<SERVER_HOME>/.local/share/qBittorrent
 /var/lib/cloudbox
 ```
 
@@ -206,8 +208,8 @@ future cloudbox.db data
 Do not include downloaded video data in app-only backup:
 
 ```text
-/srv/personal-cloud/downloads/complete
-/srv/personal-cloud/downloads/incomplete
+<MEDIA_ROOT>/downloads/complete
+<MEDIA_ROOT>/downloads/incomplete
 large .mp4 files
 large .mkv files
 large .avi files
@@ -224,7 +226,7 @@ timeline thumbnail cache
 incomplete downloads
 ```
 
-These files belong to the video runtime storage. After migration, they should live on the separate 100GB block volume under `/srv/personal-cloud` and should be deleted together when the related video/torrent is deleted.
+These files belong to the video runtime storage. After migration, they should live on the separate 100GB block volume under `<MEDIA_ROOT>` and should be deleted together when the related video/torrent is deleted.
 
 ---
 
@@ -277,7 +279,7 @@ service list
 Purpose:
 
 ```text
-Keep /srv/personal-cloud separate from the VM boot disk.
+Keep <MEDIA_ROOT> separate from the VM boot disk.
 If the VM breaks but the block volume survives, attach it to a new VM.
 ```
 
@@ -303,8 +305,8 @@ Confirm current storage:
 ```bash
 df -h
 lsblk
-sudo du -sh /home/ubuntu/personal-cloud-downloader 2>/dev/null
-sudo du -sh /srv/personal-cloud/downloads 2>/dev/null
+sudo du -sh <APP_DIR> 2>/dev/null
+sudo du -sh <MEDIA_ROOT>/downloads 2>/dev/null
 ```
 
 Do not delete anything in this phase.
@@ -317,9 +319,9 @@ Example command:
 
 ```bash
 sudo mkdir -p /tmp/cloudbox-backup-root
-sudo cp -a /home/ubuntu/personal-cloud-downloader /tmp/cloudbox-backup-root/ 2>/dev/null || true
-sudo mkdir -p /tmp/cloudbox-backup-root/home-ubuntu-config
-sudo cp -a /home/ubuntu/.config/cloudbox /tmp/cloudbox-backup-root/home-ubuntu-config/ 2>/dev/null || true
+sudo cp -a <APP_DIR> /tmp/cloudbox-backup-root/ 2>/dev/null || true
+sudo mkdir -p /tmp/cloudbox-backup-root/home-config
+sudo cp -a <SERVER_HOME>/.config/cloudbox /tmp/cloudbox-backup-root/home-config/ 2>/dev/null || true
 sudo mkdir -p /tmp/cloudbox-backup-root/etc-systemd-system
 sudo cp -a /etc/systemd/system/personal-downloader-api.service /tmp/cloudbox-backup-root/etc-systemd-system/ 2>/dev/null || true
 sudo cp -a /etc/systemd/system/qbittorrent*.service /tmp/cloudbox-backup-root/etc-systemd-system/ 2>/dev/null || true
@@ -327,8 +329,8 @@ sudo mkdir -p /tmp/cloudbox-backup-root/etc-nginx
 sudo cp -a /etc/nginx/sites-available /tmp/cloudbox-backup-root/etc-nginx/ 2>/dev/null || true
 sudo cp -a /etc/nginx/sites-enabled /tmp/cloudbox-backup-root/etc-nginx/ 2>/dev/null || true
 sudo mkdir -p /tmp/cloudbox-backup-root/qbittorrent
-sudo cp -a /home/ubuntu/.config/qBittorrent /tmp/cloudbox-backup-root/qbittorrent/ 2>/dev/null || true
-sudo cp -a /home/ubuntu/.local/share/qBittorrent /tmp/cloudbox-backup-root/qbittorrent/ 2>/dev/null || true
+sudo cp -a <SERVER_HOME>/.config/qBittorrent /tmp/cloudbox-backup-root/qbittorrent/ 2>/dev/null || true
+sudo cp -a <SERVER_HOME>/.local/share/qBittorrent /tmp/cloudbox-backup-root/qbittorrent/ 2>/dev/null || true
 sudo mkdir -p /tmp/cloudbox-backup-root/var-lib
 sudo cp -a /var/lib/cloudbox /tmp/cloudbox-backup-root/var-lib/ 2>/dev/null || true
 sudo dpkg --get-selections > /tmp/cloudbox-backup-root/cloudbox-installed-packages.txt
@@ -341,7 +343,7 @@ ls -lh /tmp/cloudbox-app-backup-*.tar.gz
 Important:
 
 ```text
-Do not include /srv/personal-cloud/downloads in this app-only backup.
+Do not include <MEDIA_ROOT>/downloads in this app-only backup.
 ```
 
 Upload this backup to OCI Object Storage or download it to the PC before deleting the old VM.
@@ -388,23 +390,23 @@ Keep access through Tailscale.
 Restore app code and configs:
 
 ```text
-/home/ubuntu/personal-cloud-downloader
-/home/ubuntu/.config/cloudbox
+<APP_DIR>
+<SERVER_HOME>/.config/cloudbox
 /etc/systemd/system/personal-downloader-api.service
 /etc/systemd/system/qbittorrent*.service
 /etc/nginx/sites-available
 /etc/nginx/sites-enabled
-/home/ubuntu/.config/qBittorrent
-/home/ubuntu/.local/share/qBittorrent
+<SERVER_HOME>/.config/qBittorrent
+<SERVER_HOME>/.local/share/qBittorrent
 /var/lib/cloudbox
 ```
 
 Create temporary runtime folder on the new VM boot volume only for testing:
 
 ```bash
-sudo mkdir -p /srv/personal-cloud/downloads/complete
-sudo mkdir -p /srv/personal-cloud/downloads/incomplete
-sudo chown -R ubuntu:ubuntu /srv/personal-cloud
+sudo mkdir -p <MEDIA_ROOT>/downloads/complete
+sudo mkdir -p <MEDIA_ROOT>/downloads/incomplete
+sudo chown -R <SSH_USER>:<SSH_USER> <MEDIA_ROOT>
 ```
 
 Do not download large videos during this temporary test.
@@ -467,7 +469,7 @@ Create a new OCI block volume:
 ```text
 Size: 100GB
 Purpose: CloudBox data disk
-Mount target: /srv/personal-cloud
+Mount target: <MEDIA_ROOT>
 ```
 
 Attach it to the new VM.
@@ -487,11 +489,11 @@ sudo mkfs.ext4 /dev/REPLACE_WITH_NEW_DEVICE
 Mount it:
 
 ```bash
-sudo mkdir -p /srv/personal-cloud
-sudo mount /dev/REPLACE_WITH_NEW_DEVICE /srv/personal-cloud
-sudo mkdir -p /srv/personal-cloud/downloads/complete
-sudo mkdir -p /srv/personal-cloud/downloads/incomplete
-sudo chown -R ubuntu:ubuntu /srv/personal-cloud
+sudo mkdir -p <MEDIA_ROOT>
+sudo mount /dev/REPLACE_WITH_NEW_DEVICE <MEDIA_ROOT>
+sudo mkdir -p <MEDIA_ROOT>/downloads/complete
+sudo mkdir -p <MEDIA_ROOT>/downloads/incomplete
+sudo chown -R <SSH_USER>:<SSH_USER> <MEDIA_ROOT>
 ```
 
 Add to `/etc/fstab` using UUID:
@@ -503,13 +505,13 @@ sudo blkid
 Example fstab style:
 
 ```text
-UUID=REPLACE_WITH_UUID /srv/personal-cloud ext4 defaults,nofail 0 2
+UUID=REPLACE_WITH_UUID <MEDIA_ROOT> ext4 defaults,nofail 0 2
 ```
 
 Verify mount:
 
 ```bash
-df -h /srv/personal-cloud
+df -h <MEDIA_ROOT>
 lsblk
 ```
 
@@ -524,14 +526,14 @@ Final storage math:
 qBittorrent paths should be:
 
 ```text
-Completed: /srv/personal-cloud/downloads/complete
-Incomplete: /srv/personal-cloud/downloads/incomplete
+Completed: <MEDIA_ROOT>/downloads/complete
+Incomplete: <MEDIA_ROOT>/downloads/incomplete
 ```
 
 Nginx file serving should point to:
 
 ```text
-/srv/personal-cloud/downloads/complete
+<MEDIA_ROOT>/downloads/complete
 ```
 
 Restart and verify:
@@ -549,7 +551,7 @@ curl -s http://127.0.0.1:8000/api/completed-files | head -c 300
 
 ## 9. Delete Behavior After Migration
 
-When CloudBox deletes a torrent/video package, it should delete these from `/srv/personal-cloud`:
+When CloudBox deletes a torrent/video package, it should delete these from `<MEDIA_ROOT>`:
 
 ```text
 video file/folder
@@ -587,7 +589,7 @@ If the VM breaks but the 100GB block volume survives:
 ```text
 1. Create new 50GB VM.
 2. Attach existing 100GB block volume.
-3. Mount it again at /srv/personal-cloud.
+3. Mount it again at <MEDIA_ROOT>.
 4. Restore latest app-only backup.
 5. Reinstall required packages.
 6. Restore services/configs.
@@ -621,7 +623,7 @@ Do not delete the old VM before the new 50GB VM passes basic health checks.
 Do not expose qBittorrent, Nginx, or FastAPI publicly.
 Do not commit TMDB key, qB password, SSH keys, or secret env values.
 Do not back up video files to Object Storage.
-Do not run git pull inside /home/ubuntu/personal-cloud-downloader on Oracle because that folder is not a Git repo.
+Do not run git pull inside <APP_DIR> on Oracle because that folder is not a Git repo.
 Do not format an existing block volume unless you are certain it is empty and disposable.
 ```
 
@@ -634,7 +636,7 @@ Migration is successful only when:
 ```text
 Oracle Block Volume total is at or below 150GB final target.
 New VM boot volume is 50GB.
-Separate 100GB block volume is mounted at /srv/personal-cloud.
+Separate 100GB block volume is mounted at <MEDIA_ROOT>.
 Tailscale SSH works.
 UFW allows private access only through tailscale0.
 qBittorrent opens privately through Tailscale.
@@ -659,7 +661,7 @@ Use this as the locked decision:
 ```text
 CloudBox storage target:
 50GB boot volume for OS/app/config.
-100GB separate OCI block volume mounted at /srv/personal-cloud for downloads, generated subtitles, thumbnails, and temporary runtime video data.
+100GB separate OCI block volume mounted at <MEDIA_ROOT> for downloads, generated subtitles, thumbnails, and temporary runtime video data.
 App-only Object Storage backup excludes video files.
 Stay below Oracle Always Free 200GB total Block Volume limit.
 Do not create the 100GB data disk until the old 100GB boot volume is deleted, unless total storage is confirmed safe in OCI Console.
